@@ -2,23 +2,24 @@ MANUAL REVIEW OF SAVED PREPROCESSED EEG
 
 Run these commands from your Puberty_VR project root.
 
-1. Generate the preprocessed recording, automatic decisions and PSD outputs.
+1. Generate the preprocessed recording, audit warnings and PSD outputs.
 
    python3 scripts/eeg/EEG_Audit.py
 
    Subjects 039–052 use the second half of every recording by elapsed time.
    Each channel uses complete 2-second epochs stepped every second.
-   Automatic rejection uses +/-200 µV on offset-corrected input and
-   notch-filtered EEG. The default raw offset is 725 µV for Muse exports.
+   The +/-200 µV threshold produces an audit warning only. It does not reject
+   windows. Only your matching human BAD_ annotations exclude artifacts.
+   The default raw offset is 725 µV for Muse exports.
 
 2. Open the actual saved preprocessing.
 
    python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase pre_vr
 
    The viewer loads data/processed/eeg/sub039/039_pre_vr_eeg_Preprocessed.npz.
-   It preserves the selected timeline, shows the filtered waveform and shades
-   automatically rejected windows. Rejected epochs are excluded from spectral
-   summaries and remain available for review on their original time axis.
+   It preserves the selected timeline and shows the filtered waveform with
+   only your saved human annotations. Automatic warnings are never inserted
+   as annotations. Missing samples remain blank rather than interpolated.
 
    For an existing saved NPZ anywhere else, use --input /full/path/file.npz.
    Missing preprocessing is an error. The viewer does not process the raw file
@@ -43,18 +44,38 @@ Run these commands from your Puberty_VR project root.
    BAD_contact or BAD_clipping_suspected. Drag over the visible disturbance.
    Use REVIEW_uncertain to record uncertainty without excluding that interval.
 
-   BAD_auto_ labels identify automatic rejections. Their automatic decisions
-   remain in the saved epoch ledger. They are recreated on each review run.
+   Previously saved BAD_auto_ labels are ignored and not displayed/exported.
+   They are dropped from the FIF and CSV when that review is saved again.
+   Automatic diagnostics remain in the audit CSV as warnings only.
    Choose AF7 or AF8 for channel-specific human decisions. An unscoped label
    in the paired viewer applies to AF7 and AF8.
 
 5. Find the review files in outputs/eeg/manual_annotations/sub039/.
 
    Filenames include the recording, channel selection, processing identity
-   and continuous span. The FIF reopens the labels. The intervals CSV includes
+   and continuous span for FIF/CSV files. The FIF reopens the labels. The intervals CSV includes
    display seconds, original recording seconds, source timestamps, channel
-   scope, reviewer notes and the full preprocessing ID. The PDF shows the
-   annotated filtered traces in microvolts.
+   scope, reviewer notes and the full preprocessing ID.
+
+   The *_full_annotated_eeg.pdf covers the ENTIRE saved preprocessed EEG in
+   consecutive 3-second pages, including unannotated sections, manually
+   rejected sections and every continuous span. It uses original recording
+   seconds and overlays annotations from all matching saved review CSVs in
+   this output folder. AF7/AF8 scope is respected. Missing samples remain
+   blank, timing gaps separate spans, and spikes remain visible in full.
+   Unmarked sections may not have been reviewed. For subjects 039-052 this
+   covers the saved eyes-open second half; the excluded first half is not
+   part of the preprocessed recording.
+
+   To export existing annotations without opening MNE:
+
+   python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase pre_vr --export-pdf-only
+
+   Add --pdf-page-seconds 20 to change the page duration. Use --channel ALL
+   (the default) to include both AF7 and AF8. --start only selects the GUI
+   review span; it does not limit the full-recording PDF. Closing the viewer
+   also regenerates the PDF automatically. Earlier *_annotated_traces.pdf
+   files show annotation excerpts and are not the new full-recording output.
 
    Existing notes are preserved when reopening the same review. The default
    output folder is also the folder scanned by the preprocessing pipeline.
@@ -66,6 +87,10 @@ Run these commands from your Puberty_VR project root.
    python3 scripts/eeg/EEG_Audit.py
    python3 scripts/eeg/process_all_eeg.py
    python3 scripts/eeg/summarize_eeg.py
+
+   Automatic amplitude, flatline, constant-run and boundary flags do not
+   exclude any complete finite epoch. Invalid timing, missing/nonfinite data
+   and incomplete windows still cannot supply a valid PSD.
 
    Each full epoch overlapping a matching human BAD_ interval is rejected for
    its affected channel. Paired power requires both channels to pass. The
@@ -96,3 +121,11 @@ Install dependencies if needed.
    python3 -m pip install numpy pandas scipy matplotlib mne
 
 See EEG_Audit_README.md for the full output definitions and methods.
+
+UPGRADING EXISTING REVIEWS
+
+This update keeps the version-4.2 source/settings preprocessing identity,
+so matching saved manual annotations remain valid. Regenerate calculations
+with EEG_Audit.py, process_all_eeg.py and summarize_eeg.py in that order.
+The analysis identity changes to record the new manual-only artifact policy.
+Regenerate PDFs with --export-pdf-only to remove earlier automatic overlays.

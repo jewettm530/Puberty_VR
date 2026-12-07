@@ -42,13 +42,14 @@ uses those saved results. The collector aggregates existing spectral tables.
   width. Each estimate includes two seconds of data. Rejected epochs and
   missing spans are blank. Each colorbar uses its original automatic per-channel range.
 
-## Voltage units and automatic exclusions
+## Voltage units and manual artifact exclusions
 
 The Muse/Mind Monitor RAW values are treated as microvolts, with the 725 µV
 offset documented in the previous viewer. Subtracting that fixed acquisition
 offset yields signed voltage. Both the offset-corrected input and filtered
-waveform are checked against -200 to +200 µV. One sample outside either bound
-rejects the entire channel epoch. A value exactly at a bound is allowed.
+waveform are checked against -200 to +200 µV for audit warnings only.
+Crossing that threshold does not exclude a window. Only matching human BAD_
+annotations exclude artifacts; REVIEW_ labels remain notes.
 
 Confirm this acquisition convention against your recordings. For already
 signed µV exports, run:
@@ -61,11 +62,15 @@ The same setting is available to preprocessing and the notch comparison.
 The amplitude setting is --amplitude-limit-uv and defaults to 200. Data in
 volts must be converted to µV before this pipeline.
 
-Additional automatic rejection checks cover missing samples, irregular epoch
-duration, flatlines, long constant runs and the existing native Muse boundary
-heuristic. The boundary heuristic is used only with the 725 µV offset setting.
-Amplitude rejection flags large excursions. Manual inspection addresses
-remaining contamination, including lower-amplitude muscle activity.
+Flatlines, long constant runs and native Muse boundary values are also audit
+warnings only. The boundary heuristic is used only with the 725 µV offset.
+The epoch table records these in warning_reasons; amplitude_warning identifies
+threshold crossings. The legacy amplitude_rejected field is always false.
+The automatic_pass field now means technical data availability/timing only;
+hard_pass additionally applies your manual BAD_ exclusions.
+Finite, correctly timed, complete two-second windows are still required: missing
+samples, unavailable filtering and invalid timing have no valid PSD. Recording
+gaps and incomplete terminal windows are not interpolated or shortened.
 
 ## Saved outputs
 
@@ -103,8 +108,8 @@ candidate-power and pre/post comparison reports under outputs/eeg/audit/.
 It also writes an audit overview per recording and optional review galleries.
 
 Primary audit powers and collected band powers use the same accepted
-epochs per channel. Audit strict results additionally exclude diagnostic
-warnings. BOTH/paired estimates require AF7 and AF8 to pass in the same
+epochs per channel. The compatibility strict results use the same acceptance
+mask; diagnostic warnings never remove windows. BOTH/paired estimates require AF7 and AF8 to pass in the same
 epoch. Pooled beta/alpha is the ratio of mean powers. The legacy ratio
 matrix stores the mean of epoch ratios.
 
@@ -121,16 +126,35 @@ python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase pre_vr
 ```
 
 The reviewer reads the saved NPZ and epoch ledger. It shows the filtered
-voltage and automatic rejected spans. Press A to mark BAD_blink, BAD_muscle,
+voltage and your saved human annotations. Press A to mark BAD_blink, BAD_muscle,
 BAD_contact or a custom BAD_ label. REVIEW_ labels are notes.
 
 For one channel use --channel AF7 or --channel AF8. With BOTH or ALL, GUI
 annotations apply to both loaded frontal channels. Close the window to save
-FIF, interval CSV and annotated waveform PDF files.
+FIF and interval CSV files, then regenerate a `*_full_annotated_eeg.pdf`.
+This PDF includes every saved preprocessed sample across all continuous spans,
+including unannotated sections, in consecutive 3-second pages. It overlays
+matching saved annotations from all spans in the output folder, respecting
+channel scope. The time axis is original recording seconds; missing samples
+remain blank. Subjects 039-052 have only their selected eyes-open half saved.
+
+To regenerate a full PDF using existing saved reviews without opening MNE:
+
+```bash
+python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase pre_vr --export-pdf-only
+```
+
+Use `--pdf-page-seconds 20` to change the page duration. `--start` selects only
+the GUI span and does not restrict PDF coverage. Unmarked sections can be
+unreviewed. Earlier `*_annotated_traces.pdf` exports contain annotation excerpts.
 
 Rerun the audit and collector after review to exclude every epoch overlapping
-a matching human BAD_ interval. Automatic labels start BAD_auto_ and are
-reconstructed from current QC rather than reapplied as human exclusions.
+a matching human BAD_ interval. Old BAD_auto_ labels are ignored, are not shown
+in the viewer or PDF, and are dropped when that review is saved again.
+The source/settings preprocessing identity remains compatible with version 4.2
+because saved waveform processing did not change. Existing matching manual
+annotations remain valid. The analysis identity and export version change,
+so rerun the audit and collector to replace older automatically filtered powers.
 
 The preprocessing ID binds annotations to the source samples, selected
 period and preprocessing settings. The analysis ID also includes the applied
@@ -156,3 +180,35 @@ synthetic CSV/ZIP recordings. Run the included checks with:
 ```bash
 MPLBACKEND=Agg python3 -m unittest discover -s tests -v
 ```
+
+## Matched pre/post usability report
+
+`EEG_Usability_Report.txt` lists only subjects with passing pre_vr AND post_vr
+recordings. Each phase must have preprocessing status COMPLETED, audit status
+AUDITED, at least 50% paired AF7/AF8 audit-quality window retention and at least five paired
+passing 2-second windows. Baseline, recovery, unmatched and failing recordings
+are omitted from this text report and retained in the full audit CSVs. The
+report counts matched subjects and details only their passing pre/post files.
+Candidates remain provisional until human review. Automatic artifact flags participate in this report-only quality screen;
+they do not change the manual-only artifact policy for spectral calculations.
+
+To regenerate only the report from existing audit outputs:
+
+```bash
+python3 scripts/eeg/summarize_eeg.py --usability-only
+```
+
+Usability quality screen versus calculation acceptance
+
+The report computes paired AF7/AF8 quality retention from the window-level
+audit, not from calculation acceptance totals. For report screening only, a
+window must have valid data, no manual BAD_ exclusion, and no amplitude,
+flatline, constant-run or boundary flag in either channel. Each phase must
+retain at least 50% of paired positions and at least five paired windows.
+Both phases must finish preprocessing and audit. Missing/incomplete or stale
+window QC cannot establish a passing recording. Additional soft spectral
+warnings are descriptive and do not enter the original hard-quality screen.
+
+This report does not modify any annotations, window acceptance CSVs, PSD or
+band-power tables. Those calculations still exclude artifacts only via human
+BAD_ marks, while invalid/missing data cannot supply a valid PSD.

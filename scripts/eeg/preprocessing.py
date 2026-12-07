@@ -10,10 +10,10 @@ same fixed Hann taper, original 1024-point FFT and density scaling in microvolt^
 Finite contiguous spans are not joined across gaps or the eyes-open boundary.
 
 Muse RAW values are interpreted as microvolts with a 725-microvolt DC offset.
-Set --raw-offset-uv 0 for already signed microvolt recordings. An epoch is
-rejected if either its offset-corrected input or its notch-filtered signal
-exceeds +/-200 microvolts. Rejected epochs remain visible in the saved
-preprocessed dataset with QC flags, preserving time for later manual review.
+Set --raw-offset-uv 0 for already signed microvolt recordings. Amplitude, flatline and boundary heuristics are audit warnings only. Only
+matching human BAD_ annotations reject artifacts. Incomplete/nonfinite data
+and invalid timing cannot supply a valid PSD. All saved samples remain
+available for manual review.
 """
 from __future__ import annotations
 
@@ -37,7 +37,11 @@ NFFT = 1024
 CHANNELS = ("AF7", "AF8")
 EEG_CHANNEL_NAMES = ["RAW_TP9", "RAW_AF7", "RAW_AF8", "RAW_TP10"]
 AUX_CHANNEL_NAMES = ["AUX_1", "AUX_2", "AUX_3", "AUX_4"]
-VERSION = "4.2-eyes-open-welch2s-original-layout"
+VERSION = "5.0-manual-artifact-exclusions"
+# Waveform preprocessing is unchanged. Keep the previous source/settings identity
+# so saved post-preprocessing human annotations remain valid after this policy change.
+PREPROCESSING_ID_VERSION = "4.2-eyes-open-welch2s-original-layout"
+ARTIFACT_POLICY = "manual_BAD_only"
 TAPER = signal.windows.hann(WINDOW_LENGTH, sym=False)
 BANDS = {"theta": (4., 8.), "alpha": (8., 13.), "beta": (13., 30.),
          "gamma": (30., 45.), "whole": (4., 45.)}
@@ -48,7 +52,7 @@ QC_COLUMNS = [
     "theta", "alpha", "beta", "gamma", "whole", "high_beta", "hf_warning",
     "slow_1_4_warning", "ratio", "hf_beta_indicator", "raw_ptp", "raw_max_jump",
     "boundary_fraction_observed", "filtered_ptp", "max_abs_input_uv",
-    "max_abs_filtered_uv", "amplitude_rejected", "manual_rejected",
+    "max_abs_filtered_uv", "amplitude_rejected", "amplitude_warning", "manual_rejected",
     "hard_reasons", "warning_reasons", "automatic_pass", "hard_pass",
     "strict_pass", "paired_pass",
 ]
@@ -256,16 +260,19 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
         "timestamp_gaps": len(spans)-1,
     }
     # Hash source signals and source timing as well as settings. Independent of manual edits.
-    identity = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode())
+    identity_metadata = {**metadata, "version": PREPROCESSING_ID_VERSION}
+    identity = hashlib.sha256(json.dumps(identity_metadata, sort_keys=True).encode())
     identity.update(loaded["eeg_raw"].tobytes())
     identity.update(t.tobytes())
     identity.update(loaded["timestamps"].tobytes())
     metadata["preprocessing_id"] = identity.hexdigest()
+    metadata["artifact_exclusion_policy"] = ARTIFACT_POLICY
+    metadata["automatic_flags_are_warnings"] = True
     manual, ignored = read_manual_intervals(manual_dir, metadata)
     metadata["ignored_annotation_files"] = ignored
     metadata["manual_bad_intervals"] = len(manual)
     metadata["analysis_id"] = hashlib.sha256(
-        (metadata["preprocessing_id"]+json.dumps(manual, sort_keys=True)).encode()).hexdigest()
+        (metadata["preprocessing_id"]+ARTIFACT_POLICY+json.dumps(manual, sort_keys=True)).encode()).hexdigest()
     rows, spectra = [], []
     frequencies = np.fft.rfftfreq(NFFT, 1/FS)
     bands = {**BANDS, "high_beta": (20., 30.), "hf_warning": (35., 45.),
@@ -280,6 +287,7 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                 before, clean = centered[start:end, ci], filtered[start:end, ci]
                 source = raw[start:end, ci]
                 reasons = []
+                warnings = []
                 if not timing_ok:
                     reasons.append("irregular_timestamps")
                 if not np.isfinite(before).all():
@@ -288,18 +296,18 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                     reasons.append("filter_unavailable")
                 if np.any(np.abs(before) > amplitude_limit_uv) or np.any(
                         np.abs(clean) > amplitude_limit_uv):
-                    reasons.append("amplitude_exceeds_limit_uv")
+                    warnings.append("amplitude_exceeds_limit_uv")
                 if np.isfinite(before).all():
                     if np.std(before) < flat_std:
-                        reasons.append("flatline")
+                        warnings.append("flatline")
                     repeated = np.abs(np.diff(before)) < .01
                     edges = np.flatnonzero(np.diff(np.r_[False, repeated, False].astype(int)))
                     if len(edges) and max(np.diff(edges.reshape(-1, 2), axis=1)[:, 0]) >= flat_run_ms/1000*FS:
-                        reasons.append("constant_run")
+                        warnings.append("constant_run")
                 boundary = np.mean(np.isclose(source, 0, atol=.01) |
                                    np.isclose(source, 1450, atol=.01))
                 if raw_offset_uv == 725. and boundary > bound_fraction:
-                    reasons.append("boundary_values")
+                    warnings.append("boundary_values")
                 automatic_pass = not reasons
                 manual_rejected = any(
                     times[start] < hi and times[end-1]+1/FS > lo and channel in scope
@@ -311,9 +319,10 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                     channel=channel, start_s=float(times[start]),
                     end_s=float(times[end-1]+1/FS), window_index=start, stop_index=end,
                     timing_ok=timing_ok, automatic_pass=automatic_pass,
-                    amplitude_rejected="amplitude_exceeds_limit_uv" in reasons,
+                    amplitude_rejected=False,
+                    amplitude_warning="amplitude_exceeds_limit_uv" in warnings,
                     manual_rejected=manual_rejected, hard_reasons="|".join(reasons),
-                    warning_reasons="", hard_pass=not reasons, strict_pass=not reasons,
+                    warning_reasons="|".join(warnings), hard_pass=not reasons, strict_pass=not reasons,
                     raw_ptp=float(np.ptp(before)) if np.isfinite(before).all() else np.nan,
                     raw_max_jump=float(np.max(np.abs(np.diff(before)))) if np.isfinite(before).all() else np.nan,
                     boundary_fraction_observed=boundary,
@@ -364,7 +373,7 @@ def load_preprocessed(path):
     with np.load(path, allow_pickle=False) as stored:
         result = {key: stored[key].copy() for key in stored.files if key != "metadata"}
         result["metadata"] = json.loads(str(stored["metadata"]))
-    if result["metadata"]["version"] != VERSION:
+    if result["metadata"]["version"] not in (VERSION, PREPROCESSING_ID_VERSION):
         raise ValueError("Rebuild EEG with the current preprocessing.py before manual review")
     result["windows"] = pd.read_csv(Path(path).with_name(Path(path).stem + "_WindowQC.csv"),
                                    keep_default_na=False)

@@ -95,270 +95,175 @@ def main() -> None:
     write_eeg_usability_report()
 
 
-def write_eeg_usability_report() -> None:
-    """Create a readable report from the actual EEG artifact-audit outputs."""
+def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
+    """Report only subjects with passing, preprocessed pre/post VR EEG pairs."""
     from collections import Counter
     from datetime import datetime
 
-    audit_dir = Path(__file__).resolve().parents[2] / "outputs" / "eeg" / "audit"
+    audit_dir = Path(audit_dir) if audit_dir is not None else (
+        Path(__file__).resolve().parents[2] / 'outputs' / 'eeg' / 'audit')
     audit_dir.mkdir(parents=True, exist_ok=True)
-
-    output_file = audit_dir / "EEG_Usability_Report.txt"
-    recordings_file = audit_dir / "eeg_recording_qc.csv"
-    priorities_file = audit_dir / "eeg_review_priorities.csv"
-    windows_file = audit_dir / "eeg_window_qc_and_power.csv"
-
+    output_file = audit_dir / 'EEG_Usability_Report.txt'
+    recordings_file = audit_dir / 'eeg_recording_qc.csv'
     if not recordings_file.exists():
-        print(
-            f"Cannot create usability report: {recordings_file} is missing.\n"
-            "Run EEG_Audit.py first."
-        )
-        return
+        print(f'Cannot create usability report: {recordings_file} is missing. Run EEG_Audit.py first.')
+        return None
 
-    recordings = pd.read_csv(recordings_file, dtype={"subject": str})
-    priorities = (
-        pd.read_csv(priorities_file, dtype={"subject": str})
-        if priorities_file.exists()
-        else pd.DataFrame()
-    )
-    windows = (
-        pd.read_csv(windows_file, dtype={"subject": str})
-        if windows_file.exists()
-        else pd.DataFrame()
-    )
+    recordings = pd.read_csv(recordings_file, dtype={'subject': str})
+    required = {'subject', 'phase', 'status', 'preprocessing_status',
+                'windows_total', 'paired_pass_windows'}
+    if not required.issubset(recordings.columns):
+        raise ValueError('Audit is missing required preprocessing/QC fields. Rerun EEG_Audit.py: '
+                         + ', '.join(sorted(required-set(recordings.columns))))
 
     def subject_id(value):
-        text = str(value).replace("sub", "").strip()
-        return text.zfill(3)
+        return str(value).lower().removeprefix('sub').strip().zfill(3)
 
-    def number(value, default=0):
-        value = pd.to_numeric(value, errors="coerce")
-        return default if pd.isna(value) else int(value)
+    def number(value):
+        value = pd.to_numeric(value, errors='coerce')
+        return 0 if pd.isna(value) else int(value)
 
-    def flag_counts(text):
-        if pd.isna(text) or not str(text).strip():
-            return "None reported"
-        return str(text).replace("|", ", ")
+    recordings['subject'] = recordings.subject.map(subject_id)
+    recordings['phase'] = recordings.phase.astype(str).str.strip().str.lower()
+    windows_file = audit_dir/'eeg_window_qc_and_power.csv'
+    if not windows_file.exists():
+        raise ValueError('Window-level audit is required for usability screening. Rerun EEG_Audit.py.')
+    windows = pd.read_csv(windows_file, dtype={'subject': str})
+    window_fields = {'subject','phase','recording','channel','window_index',
+                     'hard_pass','hard_reasons','warning_reasons'}
+    if not window_fields.issubset(windows.columns):
+        raise ValueError('Window-level audit is missing quality-screen fields. Rerun EEG_Audit.py: '
+                         + ', '.join(sorted(window_fields-set(windows.columns))))
+    windows['subject'] = windows.subject.map(subject_id)
+    windows['phase'] = windows.phase.astype(str).str.strip().str.lower()
+    # This quality screen is report-only. Never change hard_pass, spectra, saved
+    # annotations, or the calculation acceptance policy in the shared preprocessor.
+    artifact_flags = {'amplitude_exceeds_limit_uv','flatline','constant_run','boundary_values'}
+    def has_artifact_warning(value):
+        return bool(artifact_flags.intersection(str(value).split('|')))
+    windows['_quality_pass'] = (windows.hard_pass.astype(str).str.lower().eq('true')
+                                & ~windows.warning_reasons.fillna('').map(has_artifact_warning))
+    rows = []
+    for rec in recordings.to_dict('records'):
+        q = windows[windows.subject.eq(rec['subject']) & windows.phase.eq(rec['phase'])
+                    & windows.recording.eq(rec.get('recording',''))
+                    & windows.channel.isin(['AF7','AF8'])]
+        # Refuse to infer quality from calculation totals or stale audit rows.
+        for identity in ('preprocessing_id','analysis_id'):
+            if identity in recordings.columns:
+                if identity not in q or not str(rec[identity]).strip() or pd.isna(rec[identity]):
+                    q = q.iloc[:0]
+                else:
+                    q = q[q[identity].astype(str).eq(str(rec[identity]))]
+        grouped = q.groupby('window_index')
+        complete = grouped.channel.agg(lambda values: len(values)==2 and set(values)=={'AF7','AF8'})
+        paired_quality = int((complete & grouped['_quality_pass'].all()).sum())
+        total = number(rec.get('windows_total'))
+        count_matches = len(complete)==total and bool(complete.all())
+        rows.append({**rec, 'quality_total':total, 'quality_paired':paired_quality,
+                     'quality_af7':int(q.loc[q.channel.eq('AF7'),'_quality_pass'].sum()),
+                     'quality_af8':int(q.loc[q.channel.eq('AF8'),'_quality_pass'].sum()),
+                     'quality_verified':count_matches})
+    screened = pd.DataFrame(rows, columns=list(recordings.columns)+[
+        'quality_total','quality_paired','quality_af7','quality_af8','quality_verified'])
+    passing = screened[
+        screened.phase.isin(['pre_vr','post_vr'])
+        & screened.preprocessing_status.eq('COMPLETED') & screened.status.eq('AUDITED')
+        & screened.quality_verified.eq(True) & screened.quality_total.gt(0)
+        & screened.quality_paired.ge(5)
+        & (screened.quality_paired/screened.quality_total).ge(.5)
+    ].copy()
+    phase_counts = passing.groupby('subject').phase.nunique()
+    subjects = sorted(phase_counts[phase_counts.eq(2)].index)
+    passing = passing[passing.subject.isin(subjects)].copy()
+    passing['_phase_order'] = passing.phase.map({'pre_vr':0,'post_vr':1})
+    passing = passing.sort_values(['subject','_phase_order'])
+    priorities_file = audit_dir/'eeg_review_priorities.csv'
+    priorities = pd.read_csv(priorities_file, dtype={'subject': str}) if priorities_file.exists() else pd.DataFrame()
+    if not priorities.empty:
+        priorities['subject'] = priorities.subject.map(subject_id)
 
-    for df in (recordings, priorities, windows):
-        if not df.empty:
-            df["subject"] = df["subject"].map(subject_id)
-
-    # Identify rejection reasons separately for AF7 and AF8.
-    rejection_reasons = {}
-    if not windows.empty and {"subject", "phase", "channel",
-                              "hard_reasons", "hard_pass"}.issubset(windows.columns):
-        for (sid, phase, channel), group in windows.groupby(
-            ["subject", "phase", "channel"]
-        ):
-            rejected = group[
-                group["hard_pass"].astype(str).str.lower().eq("false")
-            ]
-            reasons = Counter()
-            for entry in rejected["hard_reasons"].dropna():
-                reasons.update(
-                    reason for reason in str(entry).split("|") if reason
-                )
-            rejection_reasons[(sid, phase, channel)] = reasons
-
-    def describe_rejections(sid, phase, channel):
-        counts = rejection_reasons.get((sid, phase, channel), Counter())
-        if not counts:
-            return "No hard-rejection details available"
-        return ", ".join(
-            f"{reason} ({count})"
-            for reason, count in counts.most_common(5)
-        )
-
-    records = []
-    candidate_count = 0
-    audited_count = 0
-
-    phase_order = {
-        "baseline": 0,
-        "pre_vr": 1,
-        "post_vr": 2,
-        "recovery": 3
-    }
-
-    recordings = recordings.sort_values(
-        ["subject", "phase"],
-        key=lambda col: (
-            col.map(lambda p: phase_order.get(p, 99))
-            if col.name == "phase" else col
-        )
-    )
-
-    for _, rec in recordings.iterrows():
-        sid = rec["subject"]
-        phase = str(rec["phase"])
-        audit_status = str(rec.get("status", "UNKNOWN"))
-
-        details = priorities[
-            (priorities["subject"] == sid) &
-            (priorities["phase"] == phase)
-        ] if not priorities.empty else pd.DataFrame()
-
-        total = number(rec.get("windows_total"))
-        af7 = number(rec.get("af7_pass"))
-        af8 = number(rec.get("af8_pass"))
-        paired = number(rec.get("paired_pass_windows"))
-        retention = paired / total * 100 if total else 0
-
-        is_audited = audit_status == "AUDITED"
-        if is_audited:
-            audited_count += 1
-
-        candidate = is_audited and total > 0 and (
-            retention >= 50 and paired >= 5
-        )
-        if candidate:
-            candidate_count += 1
-
-        if not is_audited:
-            decision = "NOT ELIGIBLE / NOT AUDITED"
-            explanation = (
-                f"Audit status: {audit_status}. "
-                "Recording did not complete full-rate EEG artifact QC."
-            )
-        elif total == 0:
-            decision = "NOT ELIGIBLE"
-            explanation = "No complete, acceptable 2-second epochs."
-        elif candidate:
-            decision = "PROVISIONAL PASS"
-            explanation = (
-                "Meets >=50% paired AF7/AF8 hard-pass retention "
-                "and >=5 paired accepted windows."
-            )
-        else:
-            decision = "FAILS PROVISIONAL QC SCREEN"
-            problems = []
-            if retention < 50:
-                problems.append(
-                    f"paired retention {retention:.1f}% is below 50%"
-                )
-            if paired < 5:
-                problems.append(
-                    f"only {paired} paired passing windows (minimum 5)"
-                )
-            explanation = "; ".join(problems)
-
-        lines = [
-            f"Subject {sid} | {phase.upper().replace('_', '-')}",
-            f"  Recording: {rec.get('recording', 'Unknown')}",
-            f"  Decision: {decision}",
-            f"  Explanation: {explanation}",
-        ]
-
-        if is_audited and total:
-            lines.extend([
-                f"  Total 2-second positions: {total}",
-                f"  AF7 hard passes: {af7}/{total} ({af7/total*100:.1f}%)",
-                f"  AF8 hard passes: {af8}/{total} ({af8/total*100:.1f}%)",
-                f"  Paired hard passes: {paired}/{total} ({retention:.1f}%)",
-                "  AF7 hard-rejection reasons: "
-                + describe_rejections(sid, phase, "AF7"),
-                "  AF8 hard-rejection reasons: "
-                + describe_rejections(sid, phase, "AF8"),
-            ])
-
-            if not details.empty:
-                d = details.iloc[0]
-                lines.append(
-                    "  Overall hard flags: "
-                    + flag_counts(d.get("top_hard_flags"))
-                )
-                lines.append(
-                    "  Additional warnings (not automatic exclusions): "
-                    + flag_counts(d.get("top_warnings"))
-                )
-
-        lines.append("")
-        records.append((sid, phase, candidate, "\n".join(lines)))
-
-    subjects = sorted(set(rec[0] for rec in records))
-    prepost_subjects = [
-        sid for sid in subjects
-        if all(
-            any(r[0] == sid and r[1] == phase and r[2] for r in records)
-            for phase in ("pre_vr", "post_vr")
-        )
-    ]
-
-    report_lines = [
-        "PUBERTY & VR - EEG AUTOMATED QC USABILITY REPORT",
-        "=" * 65,
+    lines = [
+        'PUBERTY & VR - MATCHED PRE/POST EEG USABILITY REPORT', '='*65,
         f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"Subjects in audit: {len(subjects)}",
-        f"Recordings in audit: {len(recordings)}",
-        f"Full-rate audited recordings: {audited_count}",
-        f"Provisional passing recordings: {candidate_count}",
-        "Subjects with passing pre/post pairs: "
-        + (", ".join(prepost_subjects) or "None"),
-        "",
-        "PASS CRITERIA",
-        "  >=50% paired AF7/AF8 hard-pass window retention",
-        "  AND >=5 paired passing 2-second windows",
-        "",
-        "IMPORTANT:",
-        "  Fixed 2-s Hann Welch epochs, 1-s step, nominal 256 Hz, +/-200 µV rejection.",
-        "  Subjects 039-052 use only the second half of each recording.",
-        "  Matching BAD intervals from preprocessed manual reviews apply on audit rerun.",
-        "  Check preprocessing IDs and reviewer decisions before final interpretation.",
-        "  Hard-pass does NOT mean artifact-free EEG.",
-        "  Manual neuroscientist review is still required.",
-        "",
-        "=" * 65,
-        "INDIVIDUAL RECORDING RESULTS",
-        "=" * 65,
-        ""
+        f'Matched subjects with passing pre/post pairs: {len(subjects)}',
+        f'Passing pre/post recordings included: {len(passing)}',
+        'Subjects: ' + (', '.join(subjects) or 'None'), '',
+        'PAIR INCLUSION CRITERIA',
+        '  Both PRE-VR and POST-VR must independently satisfy:',
+        '  - Preprocessing status COMPLETED and audit status AUDITED',
+        '  - >=50% paired AF7/AF8 audit-quality retention',
+        '  - >=5 paired audit-quality passing 2-second windows',
+        '  Report-only quality screen: no amplitude, flatline, constant-run or',
+        '  boundary flags in either channel; valid data and manual BAD_ decisions also apply.',
+        '  Calculation acceptance counts alone are NOT used to establish usability.', '',
+        'Only passing pre/post pairs are listed. Baseline, recovery, unmatched',
+        'recordings and subjects with either phase failing the screen are omitted.', '',
+        'PROCESSING',
+        '  Fixed 2-s Hann Welch epochs, 1-s step, nominal 256 Hz.',
+        '  Subjects 039-052 use only the second half of each recording.',
+        '  Only matching human BAD_ annotations exclude artifacts on audit rerun.',
+        '  Automatic artifact warnings affect THIS REPORT quality screen only.',
+        '  They do not remove windows from PSD/band-power calculations or add annotations.',
+        '  Missing/invalid data cannot supply valid complete spectral windows.',
+        '  These are provisional candidates; passing is not manual approval.', '',
+        '='*65, 'MATCHED PRE/POST RECORDING RESULTS', '='*65, '',
     ]
-
-    for _, _, _, entry in records:
-        report_lines.append(entry)
-
-    report_lines.extend([
-        "=" * 65,
-        "PRE/POST ANALYSIS ELIGIBILITY",
-        "=" * 65,
-        ""
-    ])
-
+    if not subjects:
+        lines.append('No subjects currently have both a passing pre-VR and post-VR recording.')
     for sid in subjects:
-        pre = next(
-            (r for r in records if r[0] == sid and r[1] == "pre_vr"),
-            None
-        )
-        post = next(
-            (r for r in records if r[0] == sid and r[1] == "post_vr"),
-            None
-        )
-
-        if pre and post and pre[2] and post[2]:
-            result = "PROVISIONAL PRE/POST CANDIDATE"
-        elif not pre or not post:
-            result = "MISSING PRE OR POST RECORDING"
-        else:
-            result = "NOT ELIGIBLE UNDER CURRENT QC SCREEN"
-
-        report_lines.append(f"Subject {sid}: {result}")
-
-    report_lines.extend([
-        "",
-        "NOTE: Flag counts are channel-window occurrences, not distinct",
-        "artifact events. Overlapping windows and flags can count repeatedly.",
-        "Descriptions of signal abnormalities do not establish their cause.",
-        "",
-        "Source: EEG_Audit.py outputs in outputs/eeg/audit/",
-    ])
-
-    output_file.write_text(
-        "\n".join(report_lines) + "\n",
-        encoding="utf-8"
-    )
-
-    print(f"EEG usability report saved: {output_file}")
+        lines.extend([f'Subject {sid} - MATCHED PRE/POST CANDIDATE', ''])
+        for rec in passing[passing.subject.eq(sid)].to_dict('records'):
+            phase = rec['phase']
+            count = number(rec['quality_total'])
+            paired_count = number(rec['quality_paired'])
+            lines.extend([
+                f"  {phase.upper().replace('_', '-')} | {rec.get('recording', 'Unknown')}",
+                '    Preprocessing: COMPLETED | Audit: AUDITED | PROVISIONAL PASS',
+                f'    Total 2-second window positions: {count}',
+                f"    AF7 audit-quality passes: {number(rec.get('quality_af7'))}/{count}",
+                f"    AF8 audit-quality passes: {number(rec.get('quality_af8'))}/{count}",
+                f'    Paired audit-quality passes: {paired_count}/{count} ({100*paired_count/count:.1f}%)',
+            ])
+            subset = windows
+            if not subset.empty:
+                subset = subset[subset.subject.eq(sid) & subset.phase.eq(phase)]
+                if 'recording' in subset and 'recording' in rec:
+                    subset = subset[subset.recording.eq(rec['recording'])]
+            for channel in ('AF7', 'AF8'):
+                reasons = Counter()
+                if not subset.empty and {'channel', 'hard_pass', 'hard_reasons'}.issubset(subset.columns):
+                    rejected = subset[subset.channel.eq(channel)
+                                      & subset.hard_pass.astype(str).str.lower().eq('false')]
+                    for text in rejected.hard_reasons.dropna():
+                        reasons.update(reason for reason in str(text).split('|') if reason)
+                description = ', '.join(f'{reason} ({n})' for reason,n in reasons.most_common(5)) or 'None reported'
+                lines.append(f'    {channel} exclusions/unavailable windows: {description}')
+            details = priorities
+            if not details.empty:
+                details = details[details.subject.eq(sid) & details.phase.eq(phase)]
+                if 'recording' in details and 'recording' in rec:
+                    details = details[details.recording.eq(rec['recording'])]
+                if not details.empty:
+                    warnings = details.iloc[0].get('top_warnings', '')
+                    warnings = 'None reported' if pd.isna(warnings) or not str(warnings).strip() else str(warnings).replace('|', ', ')
+                    lines.append('    Audit warnings (report-only quality screen): '+warnings)
+            lines.append('')
+    lines.extend(['', 'Counts describe overlapping channel-windows, not distinct artifact events.',
+                  'Source: EEG_Audit.py outputs in outputs/eeg/audit/.',
+                  'The full audit CSVs retain all recording statuses and exclusion details.'])
+    output_file.write_text('\n'.join(lines)+'\n', encoding='utf-8')
+    print(f'EEG usability report saved: {output_file}')
+    return output_file
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--usability-only', action='store_true',
+                        help='Regenerate the matched pre/post report from existing audit outputs')
+    args = parser.parse_args()
+    if args.usability_only:
+        write_eeg_usability_report()
+    else:
+        main()

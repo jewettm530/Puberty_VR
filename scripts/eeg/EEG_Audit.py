@@ -27,7 +27,7 @@ RAW=('RAW_AF7','RAW_AF8')
 WINDOW_SEC=2.0
 STEP_SEC=1.0
 BANDS={'slow_1_4_warning':(1.,4.),'alpha':(8.,13.),'beta':(13.,30.),'high_beta':(20.,30.),'hf_warning':(35.,45.)}
-VERSION='4.2-eyes-open-welch2s-original-layout'
+VERSION='5.0-manual-artifact-exclusions'
 PREPROCESSOR = None  # loaded once by main(); owns filtering and PSD calculations
 
 
@@ -122,7 +122,7 @@ def audit_one(path: Path, outdir: Path, args, pre_result=None):
                         (df.raw_max_jump > args.jump_warning, 'abrupt_step_possible_contact_artifact')):
         df.loc[flag,'warning_reasons'] = df.loc[flag,'warning_reasons'].map(
             lambda value: (value+'|' if value else '')+label)
-    df['strict_pass'] = df.hard_pass & df.warning_reasons.eq('')
+    df['strict_pass'] = df.hard_pass  # Warnings never exclude calculation windows.
     info = {**base, **{key:meta[key] for key in (
         'raw_export_rows','raw_sample_rows','selected_sample_rows',
         'estimated_median_hz','observed_average_hz','out_of_order_or_duplicate_rows',
@@ -189,7 +189,7 @@ def write_review_gallery(source, record, output):
     t, x = data['times'], data['filtered_uv']
     choices = []
     for label,subset in [('rejected',record[~record.hard_pass]),
-                         ('warning',record[record.hard_pass & ~record.strict_pass]),
+                         ('warning',record[record.hard_pass & record.warning_reasons.fillna('').ne('')]),
                          ('accepted',record[record.strict_pass])]:
         for row in subset[['window_index','start_s']].drop_duplicates().head(2).itertuples():
             choices.append((label,int(row.window_index)))
@@ -421,7 +421,7 @@ def main():
     p.add_argument('--flat-run-ms',type=float,default=125.)
     p.add_argument('--bound-fraction',type=float,default=.01,help='Suspect 0/1450 occupancy per epoch (heuristic)')
     p.add_argument('--raw-offset-uv',type=float,default=725.,help='Muse RAW offset in µV; use 0 for signed data')
-    p.add_argument('--amplitude-limit-uv',type=float,default=200.,help='Hard reject outside +/- this µV limit')
+    p.add_argument('--amplitude-limit-uv',type=float,default=200.,help='Audit warning outside +/- this µV limit; does not reject windows')
     p.add_argument('--ptp-warning',type=float,default=500.,help='Warning only; units not verified')
     p.add_argument('--jump-warning',type=float,default=300.,help='Warning only; units not verified')
     p.add_argument('--outlier-mad',type=float,default=5.)
@@ -491,7 +491,7 @@ def main():
         pd.DataFrame(columns=['subject','phase','recording','accepted_windows']).to_csv(
             out/'eeg_paired_windows_inventory.csv',index=False)
     settings={k:(str(v) if isinstance(v,Path) else v) for k,v in vars(a).items()}
-    (out/'audit_settings.json').write_text(json.dumps({'version':VERSION,'fs_assumed':FS,'window_s':WINDOW_SEC,'step_s':STEP_SEC,'bands_hz':{**BANDS,'theta':list(PREPROCESSOR.BANDS['theta'])},'preprocessor_source':str(Path(PREPROCESSOR.__file__)), 'audit_spectral_method':'preprocessing.py PSD and band integration on notch-filtered QC windows', 'eyes_open_subjects':[39,52], 'eyes_open_rule':'second half of each recording by elapsed time', 'amplitude_limit_uv':a.amplitude_limit_uv, 'raw_offset_uv':a.raw_offset_uv, 'settings':settings},indent=2))
+    (out/'audit_settings.json').write_text(json.dumps({'version':VERSION,'fs_assumed':FS,'window_s':WINDOW_SEC,'step_s':STEP_SEC,'bands_hz':{**BANDS,'theta':list(PREPROCESSOR.BANDS['theta'])},'preprocessor_source':str(Path(PREPROCESSOR.__file__)), 'audit_spectral_method':'preprocessing.py PSD and band integration on notch-filtered QC windows', 'eyes_open_subjects':[39,52], 'eyes_open_rule':'second half of each recording by elapsed time', 'artifact_exclusion_policy':'manual_BAD_only', 'automatic_flags_are_warnings':True, 'amplitude_limit_uv':a.amplitude_limit_uv, 'raw_offset_uv':a.raw_offset_uv, 'settings':settings},indent=2))
     create_second_pass(out, a, root)
     print('Audit and collected powers use the same accepted 2-s Welch epochs. Manual BAD intervals are applied on rerun.', flush=True)
     print('\nReports saved in:',out)

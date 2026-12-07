@@ -9,6 +9,9 @@ Run from the Puberty_VR project directory:
 This viewer does not change the source recording or automatically classify artifacts.
 Annotations are stored in MNE FIF format plus a reviewer-friendly CSV, separately
 for each recording, displayed channel selection, and continuous time span.
+The PDF covers every saved preprocessed sample, including unannotated sections
+and all continuous spans; annotations from matching saved reviews are overlaid.
+Use --export-pdf-only to regenerate it without reopening the viewer.
 
 Important: The display assumes RAW values are microvolts. Verify the acquisition
 unit definition before interpreting absolute amplitudes or PSD. Original RAW
@@ -85,68 +88,109 @@ def print_audit_flags(project, source, channel, audit_windows=None, limit=20):
     print('\nTo view one, use --start <start_s>. These are automated SUSPECTED artifacts.')
 
 
-def export_annotation_pdf(raw, annotations, output_pdf, source_name, subject, phase,
-                          channels, recording_seconds, original_start_index, fs=256):
-    """Write one PDF page per annotation, retaining neighboring signal context.
+def recording_pdf_annotations(data, output_dir, channels):
+    """Collect current-processing manual marks from every saved review span."""
+    meta = data['metadata']
+    marks = []
+    for path in sorted(Path(output_dir).glob(meta['recording_stem']+'_*_intervals.csv')):
+        table = pd.read_csv(path, keep_default_na=False)
+        required = {'preprocessing_id', 'label', 'recording_start_s', 'recording_end_s'}
+        if not required.issubset(table.columns):
+            continue  # Legacy raw-based reviews cannot be placed on this preprocessing.
+        for row in table.to_dict('records'):
+            if row['preprocessing_id'] != meta['preprocessing_id'] or str(row['label']).startswith('BAD_auto_'):
+                continue
+            scope = tuple(c for c in str(row.get('affected_channels', 'AF7|AF8')).split('|') if c in channels)
+            if not scope:
+                continue
+            left, right = float(row['recording_start_s']), float(row['recording_end_s'])
+            if np.isfinite(left) and np.isfinite(right) and right >= left:
+                marks.append((left, right, str(row['label']), scope))
+    return sorted(set(marks))
 
-    The displayed signal is the MNE in-memory, saved notch-filtered trace.
-    Elapsed recording times are derived from the original recording timestamps.
+
+def export_full_recording_pdf(data, output_dir, channels, page_seconds=3., scale_uv=200.):
+    """Plot every saved selected sample, including unannotated and rejected sections.
+
+    Pages follow each continuous span in order, with original elapsed recording
+    seconds. No lines bridge timing gaps, missing samples are blank, and manual
+    marks are gathered from all matching interval CSVs rather than just the open GUI.
     """
     from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.patches import Patch
     import matplotlib.pyplot as plt
-    import numpy as np
+    import textwrap
 
-    values_uv = raw.get_data() * 1e6
-    sample_count = values_uv.shape[1]
-    with PdfPages(output_pdf) as pdf:
-        if not len(annotations):
-            fig, ax = plt.subplots(figsize=(11, 5))
-            ax.axis('off')
-            ax.text(0.08, 0.8, f'{subject} | {phase} | {source_name}', fontsize=15)
-            ax.text(0.08, 0.65, 'No annotations saved for this review.', fontsize=12)
-            ax.text(0.08, 0.52, 'This does not certify the recording as artifact-free.', fontsize=11)
-            pdf.savefig(fig, bbox_inches='tight')
-            plt.close(fig)
-            return
-
-        for number, (entry, channel_names) in enumerate(zip(annotations, annotations.ch_names), 1):
-            onset = float(entry['onset'])
-            duration = float(entry['duration'])
-            finish = onset + duration
-            # At least two seconds of surrounding context where available.
-            padding = max(1.5, min(3.0, duration))
-            plot_start = max(0.0, onset - padding)
-            plot_end = min((sample_count - 1) / fs, finish + padding)
-            start_idx = max(0, int(np.floor(plot_start * fs)))
-            stop_idx = min(sample_count, int(np.ceil(plot_end * fs)) + 1)
-            times = np.arange(start_idx, stop_idx) / fs
-            absolute_start_idx = min(len(recording_seconds)-1, original_start_index + min(sample_count-1, int(round(onset * fs))))
-            absolute_end_idx = min(len(recording_seconds)-1, original_start_index + min(sample_count-1, int(round(finish * fs))))
-            original_begin = float(recording_seconds[absolute_start_idx])
-            original_end = float(recording_seconds[absolute_end_idx])
-            affected = list(channel_names) if channel_names else ['Global annotation (all loaded channels)']
-            fig, axes = plt.subplots(len(channels), 1, sharex=True, figsize=(12, 2.1 * len(channels) + 2.8), squeeze=False)
+    if not np.isfinite(page_seconds) or page_seconds <= 0:
+        raise ValueError('PDF page duration must be positive and finite.')
+    if not np.isfinite(scale_uv) or scale_uv <= 0:
+        raise ValueError('PDF scale must be positive and finite.')
+    seconds = data['times']
+    if not len(seconds):
+        raise ValueError('No saved preprocessed samples to export.')
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    meta = data['metadata']
+    suffix = '_'.join(channels)
+    path = output_dir / (f"{meta['recording_stem']}_{suffix}_processed_"
+                         f"{meta['preprocessing_id'][:12]}_full_annotated_eeg.pdf")
+    marks = recording_pdf_annotations(data, output_dir, channels)
+    pages = []
+    for span_number, (a, b) in enumerate(spans_for_times(seconds), 1):
+        left = a
+        while left < b:
+            right = min(b, max(left+1, int(np.searchsorted(seconds, seconds[left]+page_seconds))))
+            pages.append((span_number, left, right))
+            left = right
+    labels = sorted({label for _, _, label, _ in marks if not label.startswith('BAD_auto_')})
+    palette = plt.get_cmap('tab20')
+    colors = {label: palette(i % 20) for i, label in enumerate(labels)}
+    with PdfPages(path) as pdf:
+        pdf.infodict()['Title'] = f"{meta['recording_stem']} - full annotated preprocessed EEG"
+        for number, (span_number, left, right) in enumerate(pages, 1):
+            begin = float(seconds[left])
+            end = float(seconds[right]) if right < len(seconds) and seconds[right]-seconds[right-1] <= 3.5/FS else float(seconds[right-1]+1/FS)
+            visible = [m for m in marks if m[0] < end and m[1] >= begin]
+            legend_entries = sorted({(label, scope) for _, _, label, scope in visible})
+            handles = [Patch(facecolor=colors[label], alpha=.35,
+                       label=textwrap.fill(f'{label} ({", ".join(scope)})', 65))
+                       for label, scope in legend_entries]
+            legend_height = max(.65, .36*len(handles))
+            height = 6.4 + legend_height
+            fig, axes = plt.subplots(len(channels), 1, sharex=True,
+                                     figsize=(12, height), squeeze=False)
             axes = axes.ravel()
-            for i, (channel, ax) in enumerate(zip(channels, axes)):
-                trace = values_uv[i, start_idx:stop_idx]
-                # Center the plot display without changing the stored data.
-                # Preserve the same offset-corrected amplitudes as the viewer.
-                ax.plot(times, trace, lw=0.75, color='#253545', rasterized=True)
-                ax.axvspan(onset, finish, color='#e7ad68', alpha=0.30)
-                ax.axvline(onset, color='#aa5925', lw=0.8, ls='--')
-                ax.axvline(finish, color='#aa5925', lw=0.8, ls='--')
-                ax.set_ylabel(f'{channel}\nµV*', rotation=0, ha='right', va='center', labelpad=35)
-                ax.grid(alpha=0.15)
-            axes[-1].set_xlabel('Time within selected continuous span (seconds)')
-            fig.suptitle(f'{subject} | {phase} | annotation {number}/{len(annotations)}', y=.995, fontsize=13, fontweight='bold')
-            fig.text(.10, .955, f'{entry["description"]} | Scope: {", ".join(affected)}', fontsize=10)
-            fig.text(.10, .930, f'Selected span: {onset:.3f}–{finish:.3f} s | Original recording elapsed: {original_begin:.3f}–{original_end:.3f} s', fontsize=9)
-            fig.text(.10, .906, f'Source: {source_name} | Shading = reviewer-selected interval (suspected, not independently confirmed)', fontsize=8)
-            fig.text(.10, .025, '*Amplitude assumes source units are µV; verify hardware scaling. Saved preprocessing shown for review. Automatic QC and human decisions remain explicit.', fontsize=8)
-            fig.subplots_adjust(top=.86, bottom=.09, left=.15, right=.97, hspace=.22)
+            for channel, ax in zip(channels, axes):
+                trace = data['filtered_uv'][left:right, preprocessing.CHANNELS.index(channel)]
+                ax.plot(seconds[left:right], trace, lw=.65, color='#253545', rasterized=True)
+                for onset, finish, label, scope in visible:
+                    if channel not in scope:
+                        continue
+                    start, stop = max(begin, onset), min(end, finish)
+                    ax.axvspan(start, stop, color=colors[label], alpha=.25)
+                    ax.axvline(start, color=colors[label], lw=.8, ls='--')
+                # Fixed minimum range preserves amplitudes; expand to show spikes in full.
+                finite = np.abs(trace[np.isfinite(trace)])
+                extent = max(scale_uv, 1.05*float(finite.max())) if len(finite) else scale_uv
+                ax.set(ylim=(-extent, extent), xlim=(begin, end), ylabel=f'{channel} (µV)')
+                ax.grid(alpha=.2)
+            axes[-1].set_xlabel('Original recording elapsed time (seconds)')
+            fig.suptitle(f"sub{meta['subject_id']} | {meta['phase']} | Full preprocessed EEG",
+                         fontsize=14, fontweight='bold', y=1-.2/height)
+            fig.text(.10, 1-.55/height, f"Page {number}/{len(pages)} | Span {span_number} | {begin:.3f}-{end:.3f} s", fontsize=10)
+            fig.text(.10, 1-.80/height, f"Selection: {meta['selection']} | Source: {meta['recording']}", fontsize=9)
+            fig.subplots_adjust(top=1-1.1/height, bottom=(legend_height+.65)/height,
+                                left=.10, right=.97, hspace=.25)
+            if handles:
+                fig.legend(handles=handles, loc='lower left', bbox_to_anchor=(.10, .45/height),
+                           fontsize=8, frameon=False)
+            else:
+                fig.text(.10, .75/height, 'No saved annotations in this interval.', fontsize=9)
+            fig.text(.10, .20/height,
+                     'All saved samples shown. Timing gaps and missing values remain blank; unmarked sections may be unreviewed.', fontsize=8)
             pdf.savefig(fig)
             plt.close(fig)
-
+    return path
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -160,6 +204,10 @@ def main():
     p.add_argument('--list-flags', action='store_true')
     p.add_argument('--audit-windows', type=Path)
     p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--export-pdf-only', action='store_true',
+                   help='Export the full saved EEG with existing annotations without opening the viewer')
+    p.add_argument('--pdf-page-seconds', type=float, default=3.,
+                   help='Seconds of EEG per PDF page (default: 3)')
     p.add_argument('--output-dir', type=Path)
     args = p.parse_args()
     project = project_dir()
@@ -177,6 +225,15 @@ def main():
     source = Path(meta['recording'])
     seconds = data['times']
     channels = list(preprocessing.CHANNELS) if args.channel in ('ALL','BOTH') else [args.channel]
+    if not np.isfinite(args.pdf_page_seconds) or args.pdf_page_seconds <= 0:
+        p.error('--pdf-page-seconds must be positive and finite.')
+    if not np.isfinite(args.scale_uv) or args.scale_uv <= 0:
+        p.error('--scale-uv must be positive and finite.')
+    output = args.output_dir or project/'outputs'/'eeg'/'manual_annotations'/('sub'+sid)
+    if args.export_pdf_only:
+        pdf = export_full_recording_pdf(data, output, channels, args.pdf_page_seconds, args.scale_uv)
+        print('Saved full annotated EEG PDF:', pdf)
+        return
     if args.list_flags:
         print_audit_flags(project, source, args.channel, args.audit_windows)
         return
@@ -188,27 +245,7 @@ def main():
     a, b = spans[span_idx]
     values = data['filtered_uv'][a:b, [preprocessing.CHANNELS.index(c) for c in channels]].T
     clean = values.copy()
-    preannotations = []
-    for ci, channel in enumerate(channels):
-        invalid = ~np.isfinite(clean[ci])
-        edges = np.flatnonzero(np.diff(np.r_[False, invalid, False].astype(int)))
-        for left, right in edges.reshape(-1, 2):
-            preannotations.append((left/FS, (right-left)/FS, 'BAD_auto_missing', (channel,)))
-        clean[ci] = pd.Series(clean[ci]).interpolate(limit_direction='both').fillna(0.).to_numpy()
-    qc = data['windows']
-    qc['automatic_pass'] = qc.automatic_pass.astype(str).str.lower().eq('true')
-    for channel in channels:
-        selected = qc[(qc.channel == channel) & ~qc.automatic_pass
-                      & (qc.window_index >= a) & (qc.stop_index <= b)].sort_values('window_index')
-        ranges = []
-        for row in selected.itertuples():
-            if ranges and row.window_index <= ranges[-1][1]:
-                ranges[-1][1] = max(ranges[-1][1], int(row.stop_index))
-            else:
-                ranges.append([int(row.window_index), int(row.stop_index)])
-        for left, right in ranges:
-            preannotations.append(((left-a)/FS, (right-left)/FS,
-                                   'BAD_auto_rejected_window', (channel,)))
+    # Missing samples stay blank; no automatic labels or interpolated review data.
     info = mne.create_info(ch_names=channels, sfreq=FS, ch_types=['eeg']*len(channels))
     raw = mne.io.RawArray(clean*1e-6, info, verbose=False)
     output = args.output_dir or project/'outputs'/'eeg'/'manual_annotations'/('sub'+sid)
@@ -222,13 +259,11 @@ def main():
         for entry, scope in zip(previous, previous.ch_names):
             if not str(entry['description']).startswith('BAD_auto_'):
                 annotations.append(entry['onset'], entry['duration'], entry['description'], ch_names=[scope])
-    for onset, duration, label, scope in preannotations:
-        annotations.append(onset, duration, label, ch_names=[scope])
     raw.set_annotations(annotations)
     print(f"Reviewing saved preprocessing {meta['preprocessing_id'][:12]} | "
           f"{meta['selection']} | {seconds[a]:.3f}–{seconds[b-1]+1/FS:.3f} original seconds")
     print('Press A and add BAD_blink, BAD_muscle or REVIEW_uncertain intervals.')
-    print('BAD_auto_ spans show automatic exclusions. Review each continuous span separately.')
+    print('Only saved human annotations are shown. Review each continuous span separately.')
     if args.dry_run:
         print('Dry run successful. Source:', bundle)
         return
@@ -240,6 +275,7 @@ def main():
              n_channels=len(channels),scalings={'eeg':args.scale_uv*1e-6},
              remove_dc=False,block=True,title=source.name+' | preprocessed | '+suffix)
     reviewed = raw.annotations
+    reviewed = reviewed[[not str(label).startswith('BAD_auto_') for label in reviewed.description]]
     if len(channels) == 1 and len(reviewed):
         reviewed = mne.Annotations(onset=reviewed.onset,duration=reviewed.duration,
             description=reviewed.description,orig_time=reviewed.orig_time,
@@ -273,8 +309,8 @@ def main():
                                   for row in table.itertuples()]
     reviewed.save(fif_path,overwrite=True)
     table.to_csv(csv_path,index=False)
-    pdf = output/(stem+'_annotated_traces.pdf')
-    export_annotation_pdf(raw,reviewed,pdf,source.name,'sub'+sid,phase,channels,seconds,a,fs=FS)
+    pdf = export_full_recording_pdf(data, output, channels, args.pdf_page_seconds, args.scale_uv)
+    print('Saved full annotated EEG PDF:', pdf)
     print('Saved manual intervals:',csv_path)
     print('Rerun EEG_Audit.py then process_all_eeg.py to apply matching BAD_ intervals.')
 

@@ -24,7 +24,7 @@ PHASE_TO_TIMEPOINT = {
 }
 CHANNELS = ('AF7', 'AF8')
 BANDS = ('theta', 'alpha', 'beta')
-PIPELINE_VERSION = '4.2-eyes-open-welch2s-original-layout'
+PIPELINE_VERSION = '5.0-manual-artifact-exclusions'
 
 
 def collect(project: Path, *, include_unverified: bool = False) -> int:
@@ -108,7 +108,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
                                  'power': power, 'log10_power': logpower,
                                  'n_windows': int(v.n_windows),
                                  'measurement_timing': 'after_vr_task' if phase == 'post_vr' else phase,
-                                  'spectral_source': 'fixed 2-s Welch; automatic and matching manual BAD exclusions',
+                                  'spectral_source': 'fixed 2-s Welch; matching human BAD exclusions; automatic flags are warnings',
                                  'pipeline_version': PIPELINE_VERSION,
                                  'preprocessing_id': metadata['preprocessing_id'],
                                  'analysis_id': metadata['analysis_id'],
@@ -157,7 +157,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
     print(f'Collected {len(long_df)} spectral measurements from '
           f'{(report_df.summary_status == "COLLECTED").sum()} recordings.')
     print(f'Reports written to: {target}')
-    print('Powers use selected eyes-open periods, 2-s epochs, +/-200 µV QC and matching manual BAD exclusions.')
+    print('Powers use selected eyes-open periods, 2-s epochs and matching human BAD exclusions. Automatic flags are warnings only.')
     return 0
 
 
