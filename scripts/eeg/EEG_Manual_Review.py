@@ -86,11 +86,14 @@ def print_audit_flags(project, source, channel, audit_windows=None, limit=20):
     print('\nTo view one, use --start <start_s>. These are automated SUSPECTED artifacts.')
 
 
-def recording_pdf_annotations(data, output_dir, channels):
+def recording_pdf_annotations(data, output_dir, channels, *, sidecars=False):
     """Collect current-processing manual marks from every saved review span."""
     meta = data['metadata']
     marks = []
     for path in sorted(Path(output_dir).glob(meta['recording_stem']+'_*_intervals.csv')):
+        tail = path.name[len(meta['recording_stem'])+1:]
+        if sidecars and not tail.startswith(('restored_review_', 'batch_first_half_')):
+            continue
         table = pd.read_csv(path, keep_default_na=False)
         required = {'preprocessing_id', 'label', 'recording_start_s', 'recording_end_s'}
         if not required.issubset(table.columns):
@@ -257,11 +260,22 @@ def main():
         for entry, scope in zip(previous, previous.ch_names):
             if not str(entry['description']).startswith('BAD_auto_'):
                 annotations.append(entry['onset'], entry['duration'], entry['description'], ch_names=[scope])
+    batch_label = 'BAD_first_half_batch'
+    overlay_labels = {batch_label}
+    span_times = seconds[a:b]
+    for left, right, label, scope in recording_pdf_annotations(data, output, channels, sidecars=True):
+        first, stop = np.searchsorted(span_times, [left, right])
+        if stop > first:
+            overlay = label if label == batch_label else f'{label} [restored]'
+            overlay_labels.add(overlay)
+            annotations.append(first / FS, (stop - first) / FS, overlay, ch_names=[scope])
+    midpoint = meta['original_duration_s'] / 2
+    print(f'Full recording midpoint: {midpoint:.3f} original seconds. The MNE window shows one continuous span.')
     raw.set_annotations(annotations)
     print(f"Reviewing saved preprocessing {meta['preprocessing_id'][:12]} | "
           f"{meta['selection']} | {seconds[a]:.3f}–{seconds[b-1]+1/FS:.3f} original seconds")
     print('Press A and add BAD_blink, BAD_muscle or REVIEW_uncertain intervals.')
-    print('Only saved human annotations are shown. Review each continuous span separately.')
+    print('Saved manual annotations and any first-half batch mark are shown. Review each continuous span separately.')
     if args.dry_run:
         print('Dry run successful. Source:', bundle)
         return
@@ -273,7 +287,7 @@ def main():
              n_channels=len(channels),scalings={'eeg':args.scale_uv*1e-6},
              remove_dc=False,block=True,title=source.name+' | preprocessed | '+suffix)
     reviewed = raw.annotations
-    reviewed = reviewed[[not str(label).startswith('BAD_auto_') for label in reviewed.description]]
+    reviewed = reviewed[[label not in overlay_labels and not str(label).startswith('BAD_auto_') for label in reviewed.description]]
     if len(channels) == 1 and len(reviewed):
         reviewed = mne.Annotations(onset=reviewed.onset,duration=reviewed.duration,
             description=reviewed.description,orig_time=reviewed.orig_time,

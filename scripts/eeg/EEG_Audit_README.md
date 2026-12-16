@@ -10,7 +10,7 @@ python3 scripts/eeg/EEG_Audit.py
 
 Open `outputs/eeg/audit/EEG_Usability_Report.txt`. This stage reads raw EEG and prepares waveform bundles in `data/processed/eeg/`. It performs timing and quality checks without reading manual annotations, applying manual subject exclusions, or calculating spectral power. The candidate screen requires at least five paired AF7/AF8 windows and at least 50% paired retention in each recording. For pre/post eligibility, both phases must pass. The report also lists separately screened baseline/recovery candidates.
 
-Baseline recordings from subject 039 onward, inclusive, use the second half of elapsed acquisition time. Earlier baselines and all other phases use the full recording. Original elapsed times stay visible in the viewer.
+Every phase uses the full recording. Use the batch annotation script to mark the first half BAD for designated recordings. Original elapsed times stay visible in the viewer.
 
 ## Annotate candidates
 
@@ -19,7 +19,7 @@ python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase baseline
 python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase pre_vr
 ```
 
-Review AF7 and AF8 in every complete continuous span. Each viewer visit opens a single span. Use `--start` to select another span. Save the review even when there are no BAD intervals. A saved review is tied to the source samples, crop and preprocessing settings. Rerun the screen and reannotate recordings with changed crops, including pre/post recordings previously cropped for 039–052 and baselines newly cropped from 039 onward. The viewer gives original elapsed coordinates. Existing review files with a different identity remain on disk for reference. Use `--export-pdf-only` for full retained waveform PDFs at three seconds per page.
+Review AF7 and AF8 in every complete continuous span. Each viewer visit opens a single span. Use `--start` to select another span. Save the review even when there are no BAD intervals. A saved review is tied to the source samples, crop and preprocessing settings. Rerun the screen from the raw files to restore previously cropped samples. Previously cropped reviews have a different waveform identity and must be reviewed on the restored timeline. The viewer gives original elapsed coordinates. Existing review files with a different identity remain on disk for reference. Use `--export-pdf-only` for full retained waveform PDFs at three seconds per page.
 
 ## Calculate and report reviewed EEG
 

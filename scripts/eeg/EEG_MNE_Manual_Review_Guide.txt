@@ -6,8 +6,7 @@ Run these commands from your Puberty_VR project root.
 
    python3 scripts/eeg/EEG_Audit.py
 
-   Baseline from subject 039 onward uses the second elapsed half.
-   Other phases use the full recording.
+   All phases use the full recording.
    Each channel uses complete 2-second epochs stepped every second.
    The +/-200 µV threshold produces an audit warning only. It does not reject
    windows. Only your matching human BAD_ annotations exclude artifacts.
@@ -64,8 +63,7 @@ Run these commands from your Puberty_VR project root.
    seconds and overlays annotations from all matching saved review CSVs in
    this output folder. AF7/AF8 scope is respected. Missing samples remain
    blank, timing gaps separate spans, and spikes remain visible in full.
-   For baselines from subject 039 onward, the PDF begins at the second
-   elapsed half. Other recordings use their full timelines.
+   The PDF shows the full timeline and any source-matched batch BAD marks.
 
    To export existing annotations without opening MNE:
 

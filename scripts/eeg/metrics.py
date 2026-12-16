@@ -1,7 +1,7 @@
 """Shared conventions for reviewed EEG power and its reported contrasts."""
 import numpy as np
 
-VERSION = "7.0-reviewed-eeg-baseline-crop"
+VERSION = "7.1-reviewed-eeg-full-timeline"
 BANDS = {"theta": (4., 7.), "alpha": (8., 13.), "beta": (13., 30.)}
 
 

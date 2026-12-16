@@ -64,7 +64,7 @@ def main():
           'Only selected recordings with matching manual-review CSVs enter calculations.',
           'Human BAD_ marks exclude overlapping complete 2-s windows for affected channels.',
           'Automatic artifact warnings do not exclude calculation windows.',
-          'Baseline from subject 039 onward uses the second elapsed half. Other EEG recordings use the full timeline.',
+          'All recordings retain the full elapsed timeline. Manual BAD intervals affect only calculations.',
           'The usability report is produced before annotation cleaning and is unchanged during calculations.',
           'The analysis is conditional on the supplied reviews; unmarked intervals are retained.']
     (folder/'Reviewed_EEG_Analysis.txt').write_text('\n'.join(text)+'\n')

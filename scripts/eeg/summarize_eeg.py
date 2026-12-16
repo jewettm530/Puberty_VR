@@ -216,7 +216,7 @@ def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Pat
         'Pre/post candidates are listed as matched passing pairs.', '',
         'PROCESSING',
         '  Fixed 2-s Hann Welch epochs, 1-s step, nominal 256 Hz.',
-        '  Baseline from subject 039 onward uses the second elapsed half. Other phases use the full recording.',
+        '  All recordings use the full elapsed timeline.',
         '  This report is generated BEFORE manual annotations and subject overrides.',
         '  Human BAD_ marks and manual subject exclusions do not affect this screen.',
         '  Automatic artifact warnings affect THIS REPORT quality screen only.',

@@ -73,7 +73,7 @@ def screen(project=PROJECT, *, raw_offset_uv=725.):
       'manual_subject_exclusions_applied':False,'pipeline_version':preprocessing.VERSION,
       'window_seconds':2,'step_seconds':1,'amplitude_warning_uv':200,
       'raw_offset_uv':raw_offset_uv,
-      'crop_protocol':'Baseline from 039 onward: second elapsed half; full timeline otherwise',
+      'crop_protocol':'Full timeline for all recordings',
       'quality_flags':['amplitude_exceeds_limit_uv','flatline','constant_run','boundary_values'],
       'paired_minimum_windows':5,'paired_minimum_retention':.5},indent=2)+'\n')
     report=write_eeg_usability_report(project/'outputs/eeg/audit',folder, include_other_phases=True)
@@ -107,8 +107,7 @@ def update_analysis_selection(project=PROJECT):
                 'Pre-annotation usability screen passed' if candidate else 'Pre-annotation screen not passed',
             'report_preprocessing_id':row.get('preprocessing_id',''),
             'selection_cutoff_s':row.get('selection_cutoff_s',0.) or 0.,
-            'crop_reason':'Second-half baseline crop for subject 039 or later' if
-                float(row.get('selection_cutoff_s',0.) or 0.)>0 else 'Full timeline; manual BAD_ marks apply during calculations'})
+            'crop_reason':'Full timeline; manual BAD_ marks apply during calculations'})
     path.parent.mkdir(parents=True,exist_ok=True)
     pd.DataFrame(rows).to_csv(path,index=False)
     (path.parent/'eeg_analysis_selection_source.json').write_text(json.dumps({

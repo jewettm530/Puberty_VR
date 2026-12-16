@@ -3,8 +3,7 @@
 Run from the project root:
     python3 scripts/eeg/preprocessing.py recording.csv --no-show
 
-Only explicitly selected recordings are analyzed. Baseline from subject 039
-onward keeps the second elapsed half. Other recordings use the full timeline.
+Only explicitly selected recordings are analyzed. Every phase retains its full elapsed timeline.
 Human BAD_ marks apply to the matching recording and channel. A full 512-sample epoch at 256 Hz
 is required. Epochs advance by 256 samples (50% overlap). Every PSD uses the
 same fixed Hann taper, original 1024-point FFT and density scaling in microvolt^2/Hz.
@@ -152,7 +151,7 @@ def apply_notch_filter(values):
 
 
 def prefilter_valid_spans(raw, spans):
-    """Filter finite runs after cropping, with no interpolation across missing data."""
+    """Filter finite runs, with no interpolation across missing data."""
     filtered = np.full(raw.shape, np.nan)
     for a, b in spans:
         for channel in range(raw.shape[1]):
@@ -240,20 +239,17 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
     if not 230 <= median_hz <= 290 or average_hz < min_average_rate:
         raise IneligibleRecording(
             f"Not full-rate: median {median_hz:.2f}, average {average_hz:.2f} Hz")
-    # Half of acquisition duration, not half of CSV rows (metadata rows may be mixed in).
     from eeg_selection import project_for_source, is_selected, load_selection
     project = project_for_source(path)
     if not screening and project is not None and not is_selected(project, subject, phase, path.name):
         raise IneligibleRecording('NOT_SELECTED: excluded by explicit EEG analysis selection')
-    cutoff = float((t[-1] + 1 / FS) / 2) if phase == 'baseline' and int(subject) >= 39 else 0.
-    first = int(np.searchsorted(t, cutoff, side="left"))
     eeg_names = loaded["eeg_names"]
     diagnostic_channels = [name.removeprefix("RAW_") for name in eeg_names]
-    raw = loaded["eeg_raw"][first:]
+    raw = loaded["eeg_raw"]
     frontal_indices = [diagnostic_channels.index(channel) for channel in CHANNELS]
-    times = t[first:]
+    times = t
     if len(times) < WINDOW_LENGTH:
-        raise IneligibleRecording("Selected recording interval has fewer than 512 samples")
+        raise IneligibleRecording("Recording has fewer than 512 samples")
     spans = identify_spans(times, gap_factor)
     centered = raw - raw_offset_uv
     filtered = prefilter_valid_spans(centered, spans)
@@ -267,8 +263,8 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
         "raw_offset_uv": raw_offset_uv, "amplitude_limit_uv": amplitude_limit_uv,
         "gap_factor": gap_factor, "timing_tolerance": timing_tolerance,
         "flat_std": flat_std, "flat_run_ms": flat_run_ms, "bound_fraction": bound_fraction,
-        "selection": "second_half_baseline" if cutoff else "whole_recording",
-        "selection_cutoff_s": cutoff, "analysis_start_s": float(times[0]),
+        "selection": "whole_recording",
+        "selection_cutoff_s": 0.0, "analysis_start_s": float(times[0]),
         "analysis_end_s": float(times[-1] + 1 / FS),
         "original_duration_s": float(t[-1] + 1 / FS),
         "estimated_median_hz": median_hz, "observed_average_hz": average_hz,
@@ -391,12 +387,12 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
     qc["paired_pass"] = qc.hard_pass & qc.window_index.map(paired)
     spectra = np.asarray(spectra)
     return {"metadata": metadata, "times": times, "raw_uv": centered[:, frontal_indices],
-            "filtered_uv": filtered[:, frontal_indices], "timestamps": loaded["timestamps"][first:],
-            "source_rows": loaded["source_rows"][first:], "spans": np.asarray(spans),
+            "filtered_uv": filtered[:, frontal_indices], "timestamps": loaded["timestamps"],
+            "source_rows": loaded["source_rows"], "spans": np.asarray(spans),
             "windows": qc, "frequencies": frequencies, "psd": spectra[:, frontal_indices],
             "diagnostic_raw": raw, "diagnostic_filtered": filtered + raw_offset_uv,
             "diagnostic_windows": diagnostic_qc, "diagnostic_psd": spectra,
-            "eeg_names": eeg_names, "aux": loaded["aux"][first:],
+            "eeg_names": eeg_names, "aux": loaded["aux"],
             "aux_names": loaded["aux_names"]}
 
 

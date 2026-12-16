@@ -174,7 +174,7 @@ def collect(project: Path) -> int:
     print(f'Collected {len(long_df)} spectral measurements from '
           f'{(report_df.summary_status == "COLLECTED").sum()} recordings.')
     print(f'Reports written to: {target}')
-    print('Powers use explicitly selected recordings with configured crops and human BAD_ marks, 2-s epochs and matching human BAD exclusions. Automatic flags are warnings only.')
+    print('Powers use explicitly selected recordings with full timelines and human BAD_ marks, 2-s epochs and matching human BAD exclusions. Automatic flags are warnings only.')
     return 0
 
 
