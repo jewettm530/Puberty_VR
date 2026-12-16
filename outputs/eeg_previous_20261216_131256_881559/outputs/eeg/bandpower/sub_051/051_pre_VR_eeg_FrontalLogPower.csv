@@ -1,7 +1,0 @@
-channel,band,power,log10_power,n_windows,pipeline_version,preprocessing_id,analysis_id,selection,analysis_start_s,analysis_end_s,window_s,psd_units
-AF7,theta,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz
-AF7,alpha,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz
-AF7,beta,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz
-AF8,theta,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz
-AF8,alpha,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz
-AF8,beta,,,0,6.0-selected-reviewed-eeg,ff4f7b231eb099bbd31dd5a8a31328bc2e609bde00be9f708f539413bbe8f313,a05b8e0b5fcda752034b7f1a06ab4e61fd363c37b7867c03a6e995f99aa03785,second_half_eyes_open,157.181,314.36090625,2.0,uV^2/Hz

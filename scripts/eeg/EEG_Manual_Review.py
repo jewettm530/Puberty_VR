@@ -193,6 +193,28 @@ def export_full_recording_pdf(data, output_dir, channels, page_seconds=3., scale
             plt.close(fig)
     return path
 
+def load_span_review_csv(path, identity, span_times, channels):
+    """Recover editable marks from source elapsed coordinates when FIF is missing."""
+    table = pd.read_csv(path, keep_default_na=False)
+    required = {'preprocessing_id', 'label', 'affected_channels',
+                'recording_start_s', 'recording_end_s'}
+    if not required.issubset(table.columns) or not table.preprocessing_id.eq(identity).all():
+        raise ValueError(f'{path}: cannot verify this span review against the current waveform')
+    for row in table.itertuples(index=False):
+        if str(row.label).startswith('BAD_auto_'):
+            continue
+        left = float(row.recording_start_s)
+        last = float(row.recording_end_s) - 1 / FS
+        affected = tuple(str(row.affected_channels).split('|'))
+        if (not np.isfinite([left, last]).all()
+                or left < span_times[0] - 1e-8 or last > span_times[-1] + 1e-8
+                or last < left - 1e-8 or not set(affected).issubset(channels)):
+            raise ValueError(f'{path}: invalid annotation time or channel scope')
+        first = int(np.argmin(np.abs(span_times - left)))
+        stop = int(np.argmin(np.abs(span_times - last))) + 1
+        yield first / FS, (stop - first) / FS, row.label, affected, getattr(row, 'reviewer_note', '')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--subject', default='029')
@@ -280,7 +302,14 @@ def main():
                 if not str(entry['description']).startswith('BAD_auto_'):
                     annotations.append(entry['onset'] + offset / FS, entry['duration'],
                                        entry['description'], ch_names=[scope])
-        saved_spans.append((a, b, offset, number, fif_path, csv_path))
+        recovered_notes = {}
+        if previous is None and csv_path.is_file():
+            for onset, duration, label, scope, note in load_span_review_csv(
+                    csv_path, meta['preprocessing_id'], seconds[a:b], channels):
+                annotations.append(onset + offset/FS, duration, label, ch_names=[scope])
+                recovered_notes[(label, round(onset, 6), round(onset + duration, 6))] = note
+            print(f"Loaded annotations from {csv_path.name}")
+        saved_spans.append((a, b, offset, number, fif_path, csv_path, recovered_notes))
 
     batch_label = 'BAD_first_half_batch'
     overlay_labels = {batch_label}
@@ -301,14 +330,16 @@ def main():
         'display_start_s','display_end_s','recording_start_s','recording_end_s',
         'recording_start_timestamp','recording_end_timestamp','duration_s','reviewer_note',
         'preprocessing_id','pipeline_version']
-    for a, b, offset, number, fif_path, csv_path in saved_spans:
+    for a, b, offset, number, fif_path, csv_path, recovered_notes in saved_spans:
         local = mne.Annotations(onset=[], duration=[], description=[])
         rows = []
-        notes = {}
+        notes = recovered_notes.copy()
         if csv_path.exists():
             previous = pd.read_csv(csv_path, keep_default_na=False)
-            notes = {(r.label, float(r.display_start_s), float(r.display_end_s)): r.reviewer_note
-                     for r in previous.itertuples()}
+            if {'label', 'display_start_s', 'display_end_s', 'reviewer_note'}.issubset(previous.columns):
+                notes.update({(r.label, round(float(r.display_start_s), 6),
+                               round(float(r.display_end_s), 6)): r.reviewer_note
+                              for r in previous.itertuples()})
         for entry, scope in zip(reviewed, reviewed.ch_names):
             label = entry['description']
             if label in overlay_labels or label.startswith('BAD_auto_'):
@@ -329,7 +360,7 @@ def main():
                 'recording_start_timestamp':str(data['timestamps'][left]),
                 'recording_end_timestamp':str(data['timestamps'][stop-1]),
                 'duration_s':end-start,
-                'reviewer_note':notes.get((label, start, end), ''),
+                'reviewer_note':notes.get((label, round(start, 6), round(end, 6)), ''),
                 'preprocessing_id':meta['preprocessing_id'],'pipeline_version':preprocessing.VERSION})
         local.save(fif_path, overwrite=True)
         pd.DataFrame(rows, columns=columns).to_csv(csv_path, index=False)

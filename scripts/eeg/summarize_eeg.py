@@ -60,19 +60,28 @@ def summarize_eeg_file(row: pd.Series) -> dict[str, object]:
     return base
 
 
-def main() -> None:
+def main(*, availability_only: bool = False) -> None:
     raw_index_path = METADATA_DIR / "all_raw_data.csv"
     if not raw_index_path.exists():
         raise FileNotFoundError(f"Missing {raw_index_path}. Run raw_data_inventory.py first.")
 
     raw = pd.read_csv(raw_index_path, dtype={"subject_id": str})
     eeg_files = raw[raw["modality"] == "eeg"].copy()
-    long_df = pd.DataFrame([summarize_eeg_file(row) for _, row in eeg_files.iterrows()])
+    columns = ["subject_id", "file_key", "phase", "modality", "file_path",
+               "storage_format", "file_exists", "n_rows", "n_columns",
+               "column_names", "eeg_schema_valid", "read_error"]
+    long_df = pd.DataFrame(
+        [summarize_eeg_file(row) for _, row in eeg_files.iterrows()], columns=columns
+    )
 
     EEG_ANALYSIS_DATA_DIR.mkdir(parents=True, exist_ok=True)
     long_path = EEG_ANALYSIS_DATA_DIR / "eeg_file_summary_long.csv"
     wide_path = EEG_ANALYSIS_DATA_DIR / "eeg_file_summary_wide.csv"
     long_df.to_csv(long_path, index=False)
+
+    if long_df.empty:
+        pd.DataFrame(columns=["subject_id"]).to_csv(wide_path, index=False)
+        return
 
     availability = long_df.copy()
     availability["available"] = (
@@ -92,7 +101,8 @@ def main() -> None:
     pd.concat([wide_available, wide_rows], axis=1).reset_index().to_csv(wide_path, index=False)
     print(f"Saved: {long_path}")
     print(f"Saved: {wide_path}")
-    write_eeg_usability_report()
+    if not availability_only:
+        write_eeg_usability_report(include_other_phases=True)
 
 
 def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Path | None = None, *, include_other_phases=False) -> Path | None:
@@ -288,8 +298,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--usability-only', action='store_true',
                         help='Regenerate the matched pre/post report from existing audit outputs')
+    parser.add_argument("--availability-only", action="store_true",
+                        help="Refresh file availability without rewriting the usability report")
     args = parser.parse_args()
     if args.usability_only:
         write_eeg_usability_report(include_other_phases=True)
     else:
-        main()
+        main(availability_only=args.availability_only)

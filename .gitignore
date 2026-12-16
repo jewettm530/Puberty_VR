@@ -44,6 +44,7 @@ outputs/learning_rates/**
 
 outputs/eeg/**
 !outputs/eeg/.gitkeep
+outputs/eeg_previous_*
 
 outputs/heart_rate/**
 !outputs/heart_rate/.gitkeep

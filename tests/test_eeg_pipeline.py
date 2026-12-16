@@ -101,9 +101,9 @@ class ReviewedEEGTests(unittest.TestCase):
         self.assertFalse(q.amplitude_rejected.any())
         self.assertEqual(data['metadata']['manual_bad_intervals'],1)
 
-    def test_second_elapsed_half_applies_only_to_baseline_from_039(self):
-        for sid, phase, start in [('038','baseline',0), ('039','baseline',6),
-                                  ('053','baseline',6), ('039','pre_vr',0),
+    def test_every_phase_retains_full_timeline(self):
+        for sid, phase, start in [('038','baseline',0), ('039','baseline',0),
+                                  ('053','baseline',0), ('039','pre_vr',0),
                                   ('052','post_vr',0), ('053','recovery',0)]:
             with self.subTest(sid=sid, phase=phase):
                 data = prep.process_recording(self.source(sid, phase), screening=True)
@@ -137,6 +137,7 @@ class ReviewedEEGTests(unittest.TestCase):
                      if meta['phase']=='post_vr' else [])
             pd.DataFrame(marks, columns=['preprocessing_id','label','affected_channels',
                                          'recording_start_s','recording_end_s']).to_csv(folder/name,index=False)
+        self.command('batch_eeg_bad_first_half', '--apply')
         self.command('run_reviewed_eeg', '--skip-associations', '--skip-noise-plots')
         self.assertEqual(before, report.read_bytes())
         report_path = self.root/'outputs/eeg/phase_report/EEG_Phase_Power_Report.txt'
@@ -146,7 +147,10 @@ class ReviewedEEGTests(unittest.TestCase):
         qc = pd.read_csv(self.root/'outputs/eeg/calculation_qc/eeg_window_qc_and_power.csv')
         self.assertTrue(qc.loc[qc.manual_rejected.eq(True), 'hard_pass'].eq(False).all())
         self.assertGreater(qc.manual_rejected.eq(True).sum(), 0)
-        self.assertTrue(qc.loc[qc.phase.eq('baseline'), 'start_s'].ge(6).all())
+        baseline = qc[qc.phase.eq('baseline')]
+        self.assertEqual(baseline.start_s.min(), 0)
+        np.testing.assert_array_equal(baseline.manual_rejected, baseline.start_s.lt(6))
+        self.assertTrue(baseline.loc[baseline.start_s.ge(6), 'hard_pass'].all())
 
     def test_review_is_required_and_source_changes_invalidate_it(self):
         p=self.source()

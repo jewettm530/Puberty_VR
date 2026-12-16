@@ -39,6 +39,7 @@ STEPS_BEFORE_EEG = [
     "setup/validate_raw_data.py",
     "setup/process_jatos_python.py",
     "heart_rate/summarize_heart_rate.py",
+    "eeg/summarize_eeg.py",
 ]
 STEPS_AFTER_EEG = [
     "learning_rates/calculate_learning_rates.py",
@@ -189,7 +190,10 @@ def main() -> int:
         if args.standardize:
             run("setup/standardize_file_names.py", "--apply")
         for script in STEPS_BEFORE_EEG:
-            run(script)
+            if script == "eeg/summarize_eeg.py":
+                run(script, "--availability-only")
+            else:
+                run(script)
         if not args.skip_eeg:
             run("eeg/run_reviewed_eeg.py", "--skip-associations",
                 *(["--skip-noise-plots"] if args.no_eeg_plots else ["--tiff"]))
