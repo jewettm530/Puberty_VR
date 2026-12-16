@@ -199,8 +199,8 @@ def main():
     p.add_argument('--phase', default='pre_vr')
     p.add_argument('--input', type=Path, help='Saved _Preprocessed.npz, or its original CSV/ZIP path')
     p.add_argument('--channel', choices=['ALL','BOTH','AF7','AF8'], default='ALL')
-    p.add_argument('--start', type=float, help='Original recording elapsed seconds')
-    p.add_argument('--duration', type=float, default=10.)
+    p.add_argument('--start', type=float, help=argparse.SUPPRESS)
+    p.add_argument('--duration', type=float, help=argparse.SUPPRESS)
     p.add_argument('--scale-uv', type=float, default=200.)
     p.add_argument('--list-flags', action='store_true')
     p.add_argument('--audit-windows', type=Path)
@@ -238,92 +238,104 @@ def main():
     if args.list_flags:
         print_audit_flags(project, source, args.channel, args.audit_windows)
         return
-    spans = [tuple(map(int, pair)) for pair in data['spans']
-             if pair[1]-pair[0] >= preprocessing.WINDOW_LENGTH]
+    spans = [tuple(map(int, pair)) for pair in data['spans']]
     if not spans:
-        p.error('No complete preprocessed span available to review.')
-    span_idx = select_span(spans, seconds, args.start)
-    a, b = spans[span_idx]
-    values = data['filtered_uv'][a:b, [preprocessing.CHANNELS.index(c) for c in channels]].T
-    clean = values.copy()
-    # Missing samples stay blank; no automatic labels or interpolated review data.
-    info = mne.create_info(ch_names=channels, sfreq=FS, ch_types=['eeg']*len(channels))
-    raw = mne.io.RawArray(clean*1e-6, info, verbose=False)
-    output = args.output_dir or project/'outputs'/'eeg'/'manual_annotations'/('sub'+sid)
-    suffix = 'AF7_AF8' if len(channels) == 2 else channels[0]
-    stem = f"{meta['recording_stem']}_{suffix}_processed_{meta['preprocessing_id'][:12]}_span{span_idx+1}"
-    fif_path = output/(stem+'-annot.fif')
-    csv_path = output/(stem+'_intervals.csv')
-    annotations = mne.Annotations(onset=[], duration=[], description=[])
-    if fif_path.is_file():
-        previous = mne.read_annotations(fif_path)
-        for entry, scope in zip(previous, previous.ch_names):
-            if not str(entry['description']).startswith('BAD_auto_'):
-                annotations.append(entry['onset'], entry['duration'], entry['description'], ch_names=[scope])
-    batch_label = 'BAD_first_half_batch'
-    overlay_labels = {batch_label}
-    span_times = seconds[a:b]
-    for left, right, label, scope in recording_pdf_annotations(data, output, channels, sidecars=True):
-        first, stop = np.searchsorted(span_times, [left, right])
-        if stop > first:
-            overlay = label if label == batch_label else f'{label} [restored]'
-            overlay_labels.add(overlay)
-            annotations.append(first / FS, (stop - first) / FS, overlay, ch_names=[scope])
-    midpoint = meta['original_duration_s'] / 2
-    print(f'Full recording midpoint: {midpoint:.3f} original seconds. The MNE window shows one continuous span.')
-    raw.set_annotations(annotations)
-    print(f"Reviewing saved preprocessing {meta['preprocessing_id'][:12]} | "
-          f"{meta['selection']} | {seconds[a]:.3f}–{seconds[b-1]+1/FS:.3f} original seconds")
-    print('Press A and add BAD_blink, BAD_muscle or REVIEW_uncertain intervals.')
-    print('Saved manual annotations and any first-half batch mark are shown. Review each continuous span separately.')
+        p.error('No saved preprocessed samples to review.')
+    # MNE uses a regular sample clock. Preserve missing time as blank NaN
+    # slots, and retain offsets for mapping annotations back to source rows.
+    blocks = []
+    cursor = 0
+    review_span = 0
+    for a, b in spans:
+        offset = max(cursor, round(float(seconds[a]) * FS))
+        cursor = offset + b - a
+        if b - a >= preprocessing.WINDOW_LENGTH:
+            review_span += 1
+            number = review_span
+        else:
+            number = None
+        blocks.append((a, b, offset, number))
+    size = max(cursor, round(meta['original_duration_s'] * FS))
+    print(f"Full recording: 0–{meta['original_duration_s']:.3f} original seconds")
     if args.dry_run:
         print('Dry run successful. Source:', bundle)
         return
-    output.mkdir(parents=True,exist_ok=True)
+    values = np.full((len(channels), size), np.nan)
+    indices = [preprocessing.CHANNELS.index(channel) for channel in channels]
+    for a, b, offset, _ in blocks:
+        values[:, offset:offset+b-a] = data['filtered_uv'][a:b, indices].T * 1e-6
+    raw = mne.io.RawArray(values, mne.create_info(channels, FS, 'eeg'), verbose=False)
+    suffix = 'AF7_AF8' if len(channels) == 2 else channels[0]
+    annotations = mne.Annotations(onset=[], duration=[], description=[])
+    saved_spans = []
+    for a, b, offset, number in blocks:
+        if number is None:
+            continue
+        stem = f"{meta['recording_stem']}_{suffix}_processed_{meta['preprocessing_id'][:12]}_span{number}"
+        fif_path = output / (stem + '-annot.fif')
+        csv_path = output / (stem + '_intervals.csv')
+        previous = mne.read_annotations(fif_path) if fif_path.is_file() else None
+        if previous is not None:
+            for entry, scope in zip(previous, previous.ch_names):
+                if not str(entry['description']).startswith('BAD_auto_'):
+                    annotations.append(entry['onset'] + offset / FS, entry['duration'],
+                                       entry['description'], ch_names=[scope])
+        saved_spans.append((a, b, offset, number, fif_path, csv_path))
+
+    batch_label = 'BAD_first_half_batch'
+    overlay_labels = {batch_label}
+    for left, right, label, scope in recording_pdf_annotations(data, output, channels, sidecars=True):
+        # Use original elapsed bounds so the batch mark ends at the global midpoint.
+        overlay = label if label == batch_label else f'{label} [restored]'
+        overlay_labels.add(overlay)
+        annotations.append(left, right-left, overlay, ch_names=[scope])
+    raw.set_annotations(annotations)
+    print('Press A and add BAD_blink, BAD_muscle or REVIEW_uncertain intervals.')
     mne.viz.set_browser_backend('matplotlib')
-    duration = min(max(args.duration, 2.), raw.times[-1])
-    start = max(0., (np.searchsorted(seconds[a:b], args.start)/FS)) if args.start is not None else 0.
-    raw.plot(start=min(start,max(0.,raw.times[-1]-duration)),duration=duration,
-             n_channels=len(channels),scalings={'eeg':args.scale_uv*1e-6},
-             remove_dc=False,block=True,title=source.name+' | preprocessed | '+suffix)
+    raw.plot(start=0., duration=size/FS, n_channels=len(channels),
+             scalings={'eeg':args.scale_uv*1e-6}, remove_dc=False, block=True,
+             title=source.name+' | preprocessed | '+suffix)
+    output.mkdir(parents=True, exist_ok=True)
     reviewed = raw.annotations
-    reviewed = reviewed[[label not in overlay_labels and not str(label).startswith('BAD_auto_') for label in reviewed.description]]
-    if len(channels) == 1 and len(reviewed):
-        reviewed = mne.Annotations(onset=reviewed.onset,duration=reviewed.duration,
-            description=reviewed.description,orig_time=reviewed.orig_time,
-            ch_names=[scope if scope else (channels[0],) for scope in reviewed.ch_names])
-    rows = []
-    for entry, scope in zip(reviewed, reviewed.ch_names):
-        left = max(0,min(b-a-1,int(np.floor(entry['onset']*FS+1e-8))))
-        stop = max(left+1,min(b-a,int(np.ceil((entry['onset']+entry['duration'])*FS-1e-8))))
-        rows.append({
-            'subject':'sub'+sid,'recording':meta['recording'],'channel_scope':args.channel,
-            'span_number':span_idx+1,'label':entry['description'],
-            'affected_channels':'|'.join(scope if scope else channels),
-            'display_start_s':float(entry['onset']),
-            'display_end_s':float(entry['onset']+entry['duration']),
-            'recording_start_s':float(seconds[a+left]),
-            'recording_end_s':float(seconds[a+stop-1]+1/FS),
-            'recording_start_timestamp':str(data['timestamps'][a+left]),
-            'recording_end_timestamp':str(data['timestamps'][a+stop-1]),
-            'duration_s':float(entry['duration']),'reviewer_note':'',
-            'preprocessing_id':meta['preprocessing_id'],'pipeline_version':preprocessing.VERSION})
     columns = ['subject','recording','channel_scope','span_number','label','affected_channels',
         'display_start_s','display_end_s','recording_start_s','recording_end_s',
         'recording_start_timestamp','recording_end_timestamp','duration_s','reviewer_note',
         'preprocessing_id','pipeline_version']
-    table = pd.DataFrame(rows,columns=columns)
-    if csv_path.exists() and len(table):
-        previous = pd.read_csv(csv_path,keep_default_na=False)
-        notes = {(row.label,float(row.display_start_s),float(row.display_end_s)):row.reviewer_note
-                 for row in previous.itertuples()}
-        table['reviewer_note'] = [notes.get((row.label,row.display_start_s,row.display_end_s),'')
-                                  for row in table.itertuples()]
-    reviewed.save(fif_path,overwrite=True)
-    table.to_csv(csv_path,index=False)
+    for a, b, offset, number, fif_path, csv_path in saved_spans:
+        local = mne.Annotations(onset=[], duration=[], description=[])
+        rows = []
+        notes = {}
+        if csv_path.exists():
+            previous = pd.read_csv(csv_path, keep_default_na=False)
+            notes = {(r.label, float(r.display_start_s), float(r.display_end_s)): r.reviewer_note
+                     for r in previous.itertuples()}
+        for entry, scope in zip(reviewed, reviewed.ch_names):
+            label = entry['description']
+            if label in overlay_labels or label.startswith('BAD_auto_'):
+                continue
+            start = max(0., entry['onset'] - offset/FS)
+            end = min((b-a)/FS, entry['onset'] + entry['duration'] - offset/FS)
+            if start >= end:
+                continue
+            scope = scope or (tuple(channels) if len(channels) == 1 else ())
+            local.append(start, end-start, label, ch_names=[scope])
+            left = a + int(np.floor(start*FS + 1e-8))
+            stop = min(b, max(left+1, a + int(np.ceil(end*FS - 1e-8))))
+            rows.append({
+                'subject':'sub'+sid,'recording':meta['recording'],'channel_scope':args.channel,
+                'span_number':number,'label':label,'affected_channels':'|'.join(scope or channels),
+                'display_start_s':start,'display_end_s':end,
+                'recording_start_s':float(seconds[left]),'recording_end_s':float(seconds[stop-1]+1/FS),
+                'recording_start_timestamp':str(data['timestamps'][left]),
+                'recording_end_timestamp':str(data['timestamps'][stop-1]),
+                'duration_s':end-start,
+                'reviewer_note':notes.get((label, start, end), ''),
+                'preprocessing_id':meta['preprocessing_id'],'pipeline_version':preprocessing.VERSION})
+        local.save(fif_path, overwrite=True)
+        pd.DataFrame(rows, columns=columns).to_csv(csv_path, index=False)
     pdf = export_full_recording_pdf(data, output, channels, args.pdf_page_seconds, args.scale_uv)
     print('Saved full annotated EEG PDF:', pdf)
-    print('Saved manual intervals:',csv_path)
+    print('Saved manual intervals in:', output)
     print('Run run_reviewed_eeg.py to apply matching BAD_ intervals.')
 
 
