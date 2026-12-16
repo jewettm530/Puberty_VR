@@ -16,8 +16,10 @@ def frontal_theta_change():
     """Calculate post-minus-pre log10 theta from paired AF7/AF8 windows."""
     audit = EEG_OUTPUTS_DIR / "audit" / "eeg_window_qc_and_power.csv"
     keys = ["subject_id", "phase", "recording", "window_index"]
-    columns = ["subject", *keys[1:], "channel", "theta", "paired_pass"]
+    columns = ["subject", *keys[1:], "channel", "theta", "paired_pass", "audit_version"]
     windows = pd.read_csv(audit, usecols=columns)
+    from eeg.eeg_selection import filter_windows
+    windows=filter_windows(windows,EEG_OUTPUTS_DIR.parents[1])
     windows["subject_id"] = sid(windows["subject"])
     windows = windows.loc[
         windows["phase"].isin(["pre_vr", "post_vr"])
@@ -39,7 +41,7 @@ def frontal_theta_change():
     paired = paired.reindex(columns=["AF7", "AF8"]).dropna()
     by_phase = paired.mean(axis=1).groupby(level=keys[:2])
     count = by_phase.size().reindex(total.index, fill_value=0)
-    eligible = count.ge(5) & count.div(total).ge(0.50)
+    eligible = count.ge(1)  # Cohort is selected explicitly; do not reapply automatic retention screening.
     phase_power = np.log10(by_phase.mean().reindex(total.index).where(eligible))
     phase_power = phase_power.unstack().reindex(columns=["pre_vr", "post_vr"])
     return (phase_power["post_vr"] - phase_power["pre_vr"]).rename("theta_change")

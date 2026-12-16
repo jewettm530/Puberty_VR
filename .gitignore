@@ -27,12 +27,12 @@ data/raw/previous_subjects/**
 !data/raw/previous_subjects/.gitkeep
 
 # Processed plearning CSVs
-data/processed/plearning/**
-!data/processed/plearning/.gitkeep
+data/processed**
+!data/processed/.gitkeep
 
 # Analysis data
-data/analysis_data/learning_rates/**
-!data/analysis_data/learning_rates/.gitkeep
+data/analysis_data/**
+!data/analysis_data/.gitkeep
 
 # Metadata files generated from subject data
 data/metadata/**
@@ -72,3 +72,4 @@ outputs/saliva/**
 *.pptx
 /Archive.zip
 outputs/eeg/bandpower.zip
+*/eeg_previous_20261207_160553_413107

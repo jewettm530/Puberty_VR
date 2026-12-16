@@ -191,11 +191,8 @@ def main() -> int:
         for script in STEPS_BEFORE_EEG:
             run(script)
         if not args.skip_eeg:
-            audit_options = ["--skip-review-figures"] if args.no_eeg_plots else []
-            collect_options = ["--include-unverified"] if args.allow_unverified_eeg else []
-            run("eeg/EEG_Audit.py", *audit_options)
-            run("eeg/process_all_eeg.py", *collect_options)
-            run("eeg/summarize_eeg.py")
+            run("eeg/run_reviewed_eeg.py", "--skip-associations", "--tiff",
+                *(["--skip-noise-plots"] if args.no_eeg_plots else []))
             status["eeg_spectral_processing"] = "completed_with_file_level_qc_report"
             report = PROJECT / "data" / "analysis_data" / "eeg" / "eeg_batch_processing_report.csv"
             if report.exists():

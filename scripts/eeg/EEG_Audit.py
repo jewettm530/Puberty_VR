@@ -27,8 +27,15 @@ RAW=('RAW_AF7','RAW_AF8')
 WINDOW_SEC=2.0
 STEP_SEC=1.0
 BANDS={'slow_1_4_warning':(1.,4.),'alpha':(8.,13.),'beta':(13.,30.),'high_beta':(20.,30.),'hf_warning':(35.,45.)}
-VERSION='5.0-manual-artifact-exclusions'
+VERSION='6.0-selected-reviewed-eeg'
 PREPROCESSOR = None  # loaded once by main(); owns filtering and PSD calculations
+
+
+def recording_identity_for_selection(path):
+    match=re.match(r'^(\d+)_(.+)_eeg$',path.stem,re.I)
+    if match is None:
+        raise ValueError(f'Unrecognized EEG recording identity: {path.name}')
+    return match[1].zfill(3),match[2].lower()
 
 
 def discover(root:Path):
@@ -444,7 +451,10 @@ def main():
     out=a.output_dir or project/'outputs'/'eeg'/'audit'
     paths=list(discover(root))
     if a.subject:paths=[f for f in paths if f'sub{a.subject.zfill(3)}' in f.parts]
-    if not paths:p.error('No EEG CSV/ZIP inputs were discovered.')
+    from eeg_selection import is_selected, load_selection
+    load_selection(project)
+    paths=[path for path in paths if is_selected(project,*recording_identity_for_selection(path),path.name)]
+    if not paths:p.error('No explicitly selected EEG CSV/ZIP inputs were discovered.')
     global PREPROCESSOR
     PREPROCESSOR = load_preprocessing_module(project)
     preprocessor = PREPROCESSOR
@@ -491,7 +501,7 @@ def main():
         pd.DataFrame(columns=['subject','phase','recording','accepted_windows']).to_csv(
             out/'eeg_paired_windows_inventory.csv',index=False)
     settings={k:(str(v) if isinstance(v,Path) else v) for k,v in vars(a).items()}
-    (out/'audit_settings.json').write_text(json.dumps({'version':VERSION,'fs_assumed':FS,'window_s':WINDOW_SEC,'step_s':STEP_SEC,'bands_hz':{**BANDS,'theta':list(PREPROCESSOR.BANDS['theta'])},'preprocessor_source':str(Path(PREPROCESSOR.__file__)), 'audit_spectral_method':'preprocessing.py PSD and band integration on notch-filtered QC windows', 'eyes_open_subjects':[39,52], 'eyes_open_rule':'second half of each recording by elapsed time', 'artifact_exclusion_policy':'manual_BAD_only', 'automatic_flags_are_warnings':True, 'amplitude_limit_uv':a.amplitude_limit_uv, 'raw_offset_uv':a.raw_offset_uv, 'settings':settings},indent=2))
+    (out/'audit_settings.json').write_text(json.dumps({'version':VERSION,'fs_assumed':FS,'window_s':WINDOW_SEC,'step_s':STEP_SEC,'bands_hz':{**BANDS,'theta':list(PREPROCESSOR.BANDS['theta'])},'preprocessor_source':str(Path(PREPROCESSOR.__file__)), 'audit_spectral_method':'preprocessing.py PSD and band integration on notch-filtered QC windows', 'selection_source':'data/metadata/eeg_analysis_selection.csv', 'crop_rule':'explicit per-recording selection_cutoff_s; full timeline otherwise', 'artifact_exclusion_policy':'manual_BAD_only', 'automatic_flags_are_warnings':True, 'amplitude_limit_uv':a.amplitude_limit_uv, 'raw_offset_uv':a.raw_offset_uv, 'settings':settings},indent=2))
     create_second_pass(out, a, root)
     print('Audit and collected powers use the same accepted 2-s Welch epochs. Manual BAD intervals are applied on rerun.', flush=True)
     print('\nReports saved in:',out)

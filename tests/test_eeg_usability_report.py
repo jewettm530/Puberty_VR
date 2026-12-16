@@ -31,7 +31,7 @@ class MatchedReportTests(unittest.TestCase):
                     passed=index<rec['paired_pass_windows']
                     rows.append({**{k:rec[k] for k in ('subject','phase','recording')},
                         'channel':channel,'window_index':index,'hard_pass':passed,
-                        'hard_reasons':'' if passed else 'manual_bad_interval','warning_reasons':'',
+                        'hard_reasons':'' if passed else 'missing_samples','warning_reasons':'',
                         **{k:rec[k] for k in ('preprocessing_id','analysis_id') if k in rec}})
         return pd.DataFrame(rows)
 
@@ -71,7 +71,7 @@ class MatchedReportTests(unittest.TestCase):
         report=self.write(records,q)
         self.assertIn('Matched subjects with passing pre/post pairs: 1',report)
         self.assertIn('Audit warnings (report-only quality screen): possible_muscle_artifact',report)
-        self.assertIn('AF7 exclusions/unavailable windows: manual_bad_interval (5)',report)
+        self.assertIn('AF7 automatic quality flags/unavailable windows: missing_samples (5)',report)
 
     def test_automatic_quality_flags_screen_pairs_without_changing_calculations(self):
         records=[row(sid,phase,paired_pass_windows=10,af7_pass=10,af8_pass=10)
@@ -108,6 +108,23 @@ class MatchedReportTests(unittest.TestCase):
         q=self.windows(records)
         report=self.write(records,q.iloc[:-1])
         self.assertIn('Matched subjects with passing pre/post pairs: 0',report)
+
+    def test_manual_annotations_do_not_change_pre_annotation_report(self):
+        # 029 remains a screening candidate, even though calculation selection
+        # manually excludes that subject. All human BAD_ marks must be ignored here.
+        records=[row('029',phase,paired_pass_windows=10,af7_pass=10,af8_pass=10)
+                 for phase in ('pre_vr','post_vr')]
+        q=self.windows(records)
+        before=self.write(records,q)
+        q['hard_pass']=False
+        q['hard_reasons']='manual_bad_interval'
+        q['manual_rejected']=True
+        after=self.write(records,q)
+        self.assertIn('Subject 029 - MATCHED PRE/POST CANDIDATE',after)
+        self.assertIn('Paired audit-quality passes: 10/10 (100.0%)',after)
+        self.assertNotIn('manual_bad_interval',after)
+        strip_time=lambda text:'\n'.join(line for line in text.splitlines() if not line.startswith('Generated:'))
+        self.assertEqual(strip_time(before),strip_time(after))
 
     def test_zero_pairs_replaces_previous_report(self):
         self.write([row('029','pre_vr'),row('029','post_vr')])

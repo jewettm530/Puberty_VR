@@ -121,6 +121,9 @@ def main():
 
     # The audit's gap-aware filtering calls the project's shared notch function.
     audit.PREPROCESSOR = audit.load_preprocessing_module(PROJECT_ROOT)
+    from eeg_selection import is_selected
+    paths={key:path for key,path in paths.items() if is_selected(
+        PROJECT_ROOT,*audit.PREPROCESSOR.recording_identity(path),path.name)}
     report = []
     for path in paths.values():
         relative = path.relative_to(args.subjects_dir)

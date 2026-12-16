@@ -95,23 +95,27 @@ def main() -> None:
     write_eeg_usability_report()
 
 
-def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
+def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Path | None = None) -> Path | None:
     """Report only subjects with passing, preprocessed pre/post VR EEG pairs."""
     from collections import Counter
     from datetime import datetime
+    from zoneinfo import ZoneInfo
 
-    audit_dir = Path(audit_dir) if audit_dir is not None else (
+    explicit_audit_dir = audit_dir is not None
+    audit_dir = Path(audit_dir) if explicit_audit_dir else (
         Path(__file__).resolve().parents[2] / 'outputs' / 'eeg' / 'audit')
+    source_dir = Path(screening_dir) if screening_dir is not None else (
+        audit_dir if explicit_audit_dir else audit_dir.parent/'screening')
     audit_dir.mkdir(parents=True, exist_ok=True)
     output_file = audit_dir / 'EEG_Usability_Report.txt'
-    recordings_file = audit_dir / 'eeg_recording_qc.csv'
+    recordings_file = source_dir / 'eeg_recording_qc.csv'
     if not recordings_file.exists():
-        print(f'Cannot create usability report: {recordings_file} is missing. Run EEG_Audit.py first.')
+        print(f'Cannot create usability report: {recordings_file} is missing. Run screen_eeg.py first.')
         return None
 
     recordings = pd.read_csv(recordings_file, dtype={'subject': str})
     required = {'subject', 'phase', 'status', 'preprocessing_status',
-                'windows_total', 'paired_pass_windows'}
+                'windows_total'}
     if not required.issubset(recordings.columns):
         raise ValueError('Audit is missing required preprocessing/QC fields. Rerun EEG_Audit.py: '
                          + ', '.join(sorted(required-set(recordings.columns))))
@@ -125,7 +129,7 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
 
     recordings['subject'] = recordings.subject.map(subject_id)
     recordings['phase'] = recordings.phase.astype(str).str.strip().str.lower()
-    windows_file = audit_dir/'eeg_window_qc_and_power.csv'
+    windows_file = source_dir/'eeg_window_qc_and_power.csv'
     if not windows_file.exists():
         raise ValueError('Window-level audit is required for usability screening. Rerun EEG_Audit.py.')
     windows = pd.read_csv(windows_file, dtype={'subject': str})
@@ -141,15 +145,24 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
     artifact_flags = {'amplitude_exceeds_limit_uv','flatline','constant_run','boundary_values'}
     def has_artifact_warning(value):
         return bool(artifact_flags.intersection(str(value).split('|')))
-    windows['_quality_pass'] = (windows.hard_pass.astype(str).str.lower().eq('true')
-                                & ~windows.warning_reasons.fillna('').map(has_artifact_warning))
+    def quality_reasons(row):
+        # A manual BAD interval can make calculation hard_pass false, but it is
+        # irrelevant to this pre-annotation screen. Technical/automatic flags remain.
+        hard={v for v in str(row.hard_reasons).split('|') if v and v!='nan'}
+        reasons=hard-{'manual_bad_interval'}
+        reasons |= artifact_flags.intersection(str(row.warning_reasons).split('|'))
+        if not hard and str(row.hard_pass).lower()!='true':
+            reasons.add('unexplained_unavailable_window')
+        return '|'.join(sorted(reasons))
+    windows['_quality_reasons']=windows.apply(quality_reasons,axis=1) if not windows.empty else pd.Series(dtype=str)
+    windows['_quality_pass']=windows._quality_reasons.eq('')
     rows = []
     for rec in recordings.to_dict('records'):
         q = windows[windows.subject.eq(rec['subject']) & windows.phase.eq(rec['phase'])
                     & windows.recording.eq(rec.get('recording',''))
                     & windows.channel.isin(['AF7','AF8'])]
         # Refuse to infer quality from calculation totals or stale audit rows.
-        for identity in ('preprocessing_id','analysis_id'):
+        for identity in ('preprocessing_id',):
             if identity in recordings.columns:
                 if identity not in q or not str(rec[identity]).strip() or pd.isna(rec[identity]):
                     q = q.iloc[:0]
@@ -178,14 +191,14 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
     passing = passing[passing.subject.isin(subjects)].copy()
     passing['_phase_order'] = passing.phase.map({'pre_vr':0,'post_vr':1})
     passing = passing.sort_values(['subject','_phase_order'])
-    priorities_file = audit_dir/'eeg_review_priorities.csv'
+    priorities_file = source_dir/'eeg_review_priorities.csv'
     priorities = pd.read_csv(priorities_file, dtype={'subject': str}) if priorities_file.exists() else pd.DataFrame()
     if not priorities.empty:
         priorities['subject'] = priorities.subject.map(subject_id)
 
     lines = [
         'PUBERTY & VR - MATCHED PRE/POST EEG USABILITY REPORT', '='*65,
-        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Generated: {datetime.now(ZoneInfo('America/New_York')).strftime('%Y-%m-%d %H:%M:%S %Z')}",
         f'Matched subjects with passing pre/post pairs: {len(subjects)}',
         f'Passing pre/post recordings included: {len(passing)}',
         'Subjects: ' + (', '.join(subjects) or 'None'), '',
@@ -195,16 +208,17 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
         '  - >=50% paired AF7/AF8 audit-quality retention',
         '  - >=5 paired audit-quality passing 2-second windows',
         '  Report-only quality screen: no amplitude, flatline, constant-run or',
-        '  boundary flags in either channel; valid data and manual BAD_ decisions also apply.',
+        '  boundary flags in either channel; valid data are required. Manual marks are ignored.',
         '  Calculation acceptance counts alone are NOT used to establish usability.', '',
         'Only passing pre/post pairs are listed. Baseline, recovery, unmatched',
         'recordings and subjects with either phase failing the screen are omitted.', '',
         'PROCESSING',
         '  Fixed 2-s Hann Welch epochs, 1-s step, nominal 256 Hz.',
         '  Subjects 039-052 use only the second half of each recording.',
-        '  Only matching human BAD_ annotations exclude artifacts on audit rerun.',
+        '  This report is generated BEFORE manual annotations and subject overrides.',
+        '  Human BAD_ marks and manual subject exclusions do not affect this screen.',
         '  Automatic artifact warnings affect THIS REPORT quality screen only.',
-        '  They do not remove windows from PSD/band-power calculations or add annotations.',
+        '  Later calculations apply manual subject exclusions and human BAD_ marks.',
         '  Missing/invalid data cannot supply valid complete spectral windows.',
         '  These are provisional candidates; passing is not manual approval.', '',
         '='*65, 'MATCHED PRE/POST RECORDING RESULTS', '='*65, '',
@@ -234,11 +248,11 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
                 reasons = Counter()
                 if not subset.empty and {'channel', 'hard_pass', 'hard_reasons'}.issubset(subset.columns):
                     rejected = subset[subset.channel.eq(channel)
-                                      & subset.hard_pass.astype(str).str.lower().eq('false')]
-                    for text in rejected.hard_reasons.dropna():
+                                      & ~subset['_quality_pass']]
+                    for text in rejected['_quality_reasons'].dropna():
                         reasons.update(reason for reason in str(text).split('|') if reason)
                 description = ', '.join(f'{reason} ({n})' for reason,n in reasons.most_common(5)) or 'None reported'
-                lines.append(f'    {channel} exclusions/unavailable windows: {description}')
+                lines.append(f'    {channel} automatic quality flags/unavailable windows: {description}')
             details = priorities
             if not details.empty:
                 details = details[details.subject.eq(sid) & details.phase.eq(phase)]
@@ -250,7 +264,7 @@ def write_eeg_usability_report(audit_dir: Path | None = None) -> Path | None:
                     lines.append('    Audit warnings (report-only quality screen): '+warnings)
             lines.append('')
     lines.extend(['', 'Counts describe overlapping channel-windows, not distinct artifact events.',
-                  'Source: EEG_Audit.py outputs in outputs/eeg/audit/.',
+                  'Source: annotation-independent outputs/eeg/screening/ tables.',
                   'The full audit CSVs retain all recording statuses and exclusion details.'])
     output_file.write_text('\n'.join(lines)+'\n', encoding='utf-8')
     print(f'EEG usability report saved: {output_file}')

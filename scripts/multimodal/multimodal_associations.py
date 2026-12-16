@@ -61,6 +61,13 @@ def read_unique(path):
 def build():
     hrlearn = read_unique(MULTIMODAL_ANALYSIS_DATA_DIR / "heart_rate_learning_subject_summary.csv")
     eeg = read_unique(EEG_ANALYSIS_DATA_DIR / "eeg_frontal_log_bandpower_wide.csv")
+    from eeg.eeg_selection import load_selection
+    measurements=pd.read_csv(EEG_ANALYSIS_DATA_DIR/'eeg_frontal_log_bandpower_long.csv',dtype={'subject_id':str})
+    if not measurements.pipeline_version.eq('6.0-selected-reviewed-eeg').all():
+        raise ValueError('EEG measurements are stale. Run scripts/eeg/run_reviewed_eeg.py first.')
+    allowed=load_selection(EEG_ANALYSIS_DATA_DIR.parents[2])
+    allowed=set(allowed.loc[allowed.include,'subject_id'])
+    eeg=eeg[eeg.subject_id.astype(str).str.zfill(3).isin(allowed)].copy()
     hr = read_unique(HEART_RATE_ANALYSIS_DATA_DIR / "heart_rate_summary_wide.csv")
     # Prefer freshly rebuilt HR values over stale copies in the HR-learning table.
     hr_fields = [c for c in hr.columns if c != "subject_id"]

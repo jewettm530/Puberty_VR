@@ -24,10 +24,12 @@ PHASE_TO_TIMEPOINT = {
 }
 CHANNELS = ('AF7', 'AF8')
 BANDS = ('theta', 'alpha', 'beta')
-PIPELINE_VERSION = '5.0-manual-artifact-exclusions'
+PIPELINE_VERSION = '6.0-selected-reviewed-eeg'
 
 
 def collect(project: Path, *, include_unverified: bool = False) -> int:
+    from eeg_selection import load_selection, is_selected
+    load_selection(project)
     output_root = project / 'outputs' / 'eeg'
     audit_file = output_root / 'audit' / 'eeg_recording_qc.csv'
     band_root = output_root / 'bandpower'
@@ -56,7 +58,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
         sid = m.group(1).zfill(3)
         for path in sorted(folder.glob('*_FrontalLogPower.csv')):
             phase = re.sub(r'^\d+_', '', path.name.removesuffix('_FrontalLogPower.csv')).removesuffix('_eeg')
-            if phase not in PHASE_TO_TIMEPOINT:
+            if phase not in PHASE_TO_TIMEPOINT or not is_selected(project,sid,phase):
                 continue
             audit_rec = audit_lookup.get((sid, phase))
             qc_status = str(getattr(audit_rec, 'status', 'QC_UNVERIFIED'))
@@ -78,6 +80,8 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
                     raise ValueError('Outdated EEG export. Rerun EEG_Audit.py with the updated scripts.')
                 metadata_path = path.with_name(path.name.replace('_FrontalLogPower.csv','_Processing.json'))
                 metadata = json.loads(metadata_path.read_text())
+                if not is_selected(project,sid,phase,metadata.get('recording')) or not metadata.get('manual_review_files'):
+                    raise ValueError('Recording is not selected or lacks a matching manual review')
                 if metadata['version'] != PIPELINE_VERSION or not data.preprocessing_id.eq(metadata['preprocessing_id']).all():
                     raise ValueError('Mismatched EEG preprocessing metadata')
                 if not data.analysis_id.eq(metadata['analysis_id']).all():
@@ -127,6 +131,16 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
                 long = [v for v in long if not (v['subject_id'] == sid and v['phase'] == phase)]
             report.append(row)
 
+    complete = {}
+    for item in long:
+        if item['n_windows']>0 and np.isfinite(item['log10_power']):
+            complete.setdefault(item['subject_id'],set()).add((item['phase'],item['channel'],item['band']))
+    required={(p,c,b) for p in ('pre_vr','post_vr') for c in CHANNELS for b in BANDS}
+    eligible={sid for sid,measurements in complete.items() if required.issubset(measurements)}
+    long=[item for item in long if item['subject_id'] in eligible]
+    for item in report:
+        if item['subject_id'] not in eligible and item.get('summary_status','').startswith('COLLECTED'):
+            item['summary_status']='INCOMPLETE_ANALYSIS_PAIR'
     if not report:
         print('No eligible preprocessing exports. Writing empty aggregate tables.')
     report_df = pd.DataFrame(report,columns=['subject_id','phase','timepoint','file_path',
@@ -157,7 +171,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
     print(f'Collected {len(long_df)} spectral measurements from '
           f'{(report_df.summary_status == "COLLECTED").sum()} recordings.')
     print(f'Reports written to: {target}')
-    print('Powers use selected eyes-open periods, 2-s epochs and matching human BAD exclusions. Automatic flags are warnings only.')
+    print('Powers use explicitly selected recordings with configured crops and human BAD_ marks, 2-s epochs and matching human BAD exclusions. Automatic flags are warnings only.')
     return 0
 
 

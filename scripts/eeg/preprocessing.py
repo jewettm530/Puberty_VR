@@ -3,8 +3,9 @@
 Run from the project root:
     python3 scripts/eeg/preprocessing.py recording.csv --no-show
 
-Subjects 039-052 use only the second half of each recording, by elapsed time.
-Other subjects use the complete recording. A full 512-sample epoch at 256 Hz
+Only explicitly selected recordings are analyzed. Per-recording crop settings
+retain the previous second-half crop where the user requested it; other
+recordings use the complete timeline and human BAD_ marks. A full 512-sample epoch at 256 Hz
 is required. Epochs advance by 256 samples (50% overlap). Every PSD uses the
 same fixed Hann taper, original 1024-point FFT and density scaling in microvolt^2/Hz.
 Finite contiguous spans are not joined across gaps or the eyes-open boundary.
@@ -37,7 +38,7 @@ NFFT = 1024
 CHANNELS = ("AF7", "AF8")
 EEG_CHANNEL_NAMES = ["RAW_TP9", "RAW_AF7", "RAW_AF8", "RAW_TP10"]
 AUX_CHANNEL_NAMES = ["AUX_1", "AUX_2", "AUX_3", "AUX_4"]
-VERSION = "5.0-manual-artifact-exclusions"
+VERSION = "6.0-selected-reviewed-eeg"
 # Waveform preprocessing is unchanged. Keep the previous source/settings identity
 # so saved post-preprocessing human annotations remain valid after this policy change.
 PREPROCESSING_ID_VERSION = "4.2-eyes-open-welch2s-original-layout"
@@ -190,7 +191,7 @@ def read_manual_intervals(directory, metadata):
         if not required.issubset(frame.columns):
             ignored.append(path.name)
             continue
-        if not frame.empty and not frame.preprocessing_id.eq(metadata["preprocessing_id"]).all():
+        if (frame.empty and '_processed_'+metadata["preprocessing_id"][:12]+'_' not in path.name) or (not frame.empty and not frame.preprocessing_id.eq(metadata["preprocessing_id"]).all()):
             ignored.append(path.name)
             continue
         for row in frame.itertuples(index=False):
@@ -209,7 +210,8 @@ def read_manual_intervals(directory, metadata):
 def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                       min_average_rate=180., gap_factor=3.5, timing_tolerance=.08,
                       flat_std=.05, flat_run_ms=125., bound_fraction=.01,
-                      manual_dir=None):
+                      manual_dir=None, require_manual_review=True, screening=False,
+                      allow_supplemental_phases=False, project_root=None):
     """The sole implementation of cropping, filtering, epoch QC and PSD."""
     path = Path(path)
     if not np.isfinite([raw_offset_uv, amplitude_limit_uv, min_average_rate,
@@ -227,7 +229,24 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
         raise IneligibleRecording(
             f"Not full-rate: median {median_hz:.2f}, average {average_hz:.2f} Hz")
     # Half of acquisition duration, not half of CSV rows (metadata rows may be mixed in).
-    cutoff = float((t[-1] + 1 / FS) / 2) if 39 <= int(subject) <= 52 else 0.
+    from eeg_selection import project_for_source, is_selected, load_selection
+    project = Path(project_root).resolve() if project_root is not None else project_for_source(path)
+    cutoff = 0.
+    if screening:
+        cutoff=float((t[-1]+1/FS)/2) if 39<=int(subject)<=52 else 0.
+    elif project is not None:
+        supplemental = allow_supplemental_phases and phase in {'baseline', 'recovery'}
+        choice = load_selection(project)
+        if supplemental:
+            # Report-only phases for subjects already selected by the pre/post
+            # screen. This does not add phases to the main calculation cohort.
+            if not choice.loc[choice.subject_id.eq(subject), 'include'].any():
+                raise IneligibleRecording('NOT_SELECTED: subject excluded by EEG analysis selection')
+        else:
+            if not is_selected(project,subject,phase,path.name):
+                raise IneligibleRecording('NOT_SELECTED: excluded by explicit EEG analysis selection')
+            choice=choice[choice.subject_id.eq(subject)&choice.phase.eq(phase)].iloc[0]
+            cutoff=float(choice.get('selection_cutoff_s',0.))
     first = int(np.searchsorted(t, cutoff, side="left"))
     eeg_names = loaded["eeg_names"]
     diagnostic_channels = [name.removeprefix("RAW_") for name in eeg_names]
@@ -268,11 +287,22 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
     metadata["preprocessing_id"] = identity.hexdigest()
     metadata["artifact_exclusion_policy"] = ARTIFACT_POLICY
     metadata["automatic_flags_are_warnings"] = True
-    manual, ignored = read_manual_intervals(manual_dir, metadata)
+    if screening:
+        # The pre-annotation screen must never read any human review file.
+        manual, ignored, review_files = [], [], []
+    else:
+        if project is not None and manual_dir is None:
+            manual_dir=project/'outputs/eeg/manual_annotations'/('sub'+subject)
+        manual, ignored = read_manual_intervals(manual_dir, metadata)
+        review_files=[] if manual_dir is None else [p.name for p in Path(manual_dir).glob(path.stem+'_*_intervals.csv') if p.name not in ignored]
+    if not screening and project is not None and require_manual_review and not review_files:
+        raise IneligibleRecording('MISSING_MATCHING_MANUAL_REVIEW: no source-matched annotation CSV, including an explicit empty review')
+    metadata['stage']='pre_annotation_screening' if screening else 'reviewed_calculations'
+    metadata['manual_review_files']=review_files
     metadata["ignored_annotation_files"] = ignored
     metadata["manual_bad_intervals"] = len(manual)
     metadata["analysis_id"] = hashlib.sha256(
-        (metadata["preprocessing_id"]+ARTIFACT_POLICY+json.dumps(manual, sort_keys=True)).encode()).hexdigest()
+        (VERSION+metadata["preprocessing_id"]+ARTIFACT_POLICY+json.dumps(manual, sort_keys=True)).encode()).hexdigest()
     rows, spectra = [], []
     frequencies = np.fft.rfftfreq(NFFT, 1/FS)
     bands = {**BANDS, "high_beta": (20., 30.), "hf_warning": (35., 45.),
@@ -373,7 +403,7 @@ def load_preprocessed(path):
     with np.load(path, allow_pickle=False) as stored:
         result = {key: stored[key].copy() for key in stored.files if key != "metadata"}
         result["metadata"] = json.loads(str(stored["metadata"]))
-    if result["metadata"]["version"] not in (VERSION, PREPROCESSING_ID_VERSION):
+    if result["metadata"]["version"] not in (VERSION, PREPROCESSING_ID_VERSION, "5.0-manual-artifact-exclusions"):
         raise ValueError("Rebuild EEG with the current preprocessing.py before manual review")
     result["windows"] = pd.read_csv(Path(path).with_name(Path(path).stem + "_WindowQC.csv"),
                                    keep_default_na=False)
