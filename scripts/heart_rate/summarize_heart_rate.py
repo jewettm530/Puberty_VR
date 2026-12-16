@@ -177,6 +177,8 @@ def main() -> None:
         if left in wide_df.columns and right in wide_df.columns:
             wide_df[output_column] = wide_df[left] - wide_df[right]
 
+    from heart_rate.reactivity import task_hr_summary
+    _, wide_df["mean_stress_reactivity"], wide_df["max_stress_reactivity"] = task_hr_summary(wide_df)
     wide_df.to_csv(wide_path, index=False)
     print(f"Saved: {long_path}")
     print(f"Saved: {wide_path}")

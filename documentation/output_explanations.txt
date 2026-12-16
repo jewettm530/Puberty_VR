@@ -306,51 +306,36 @@ outputs/minor_comparison/NOT_CURRENT.txt
     indicates older age-comparison files are NOT verified as current. Removed
     only when both age comparison scripts complete successfully.
 
-data/analysis_data/eeg/eeg_batch_processing_report.csv
-    Every recognized EEG recording: project-relative source path, estimated
-    rate, QC status/reason, process status, AF7 and AF8 beta/alpha ratios when
-    processed, and project-relative output path. A sampling-rate pass cannot
-    rule out motion/electrode artifacts. Exclusions are not missing-at-random.
-
-outputs/eeg/bandpower/sub_###/<phase>_eeg_Result.csv
-    Spectral band-power ratio matrix from the current batch pipeline. This is
-    whitespace-delimited numeric data despite its .csv suffix, for MATLAB
-    compatibility. Consult PreprocessingScript_v1.py for exact row order.
-
-outputs/eeg/bandpower/sub_###/<phase>_eeg.tiff
-    Optional 2x4 signal/spectrum/spectrogram figure; omit with --no-eeg-plots.
-
-outputs/eeg/batch/sub###/
-    LEGACY EEG results from a prior version. These differ numerically from
-    current bandpower outputs and are not safe to merge or discard unreviewed.
-    Optional archiver: python3 scripts/setup/archive_legacy_outputs.py --apply.
-
-Note: eeg_file_summary_wide.csv records readable-schema availability, NOT
-verified EEG spectral suitability. The age workbook in the 2026-10-14 ZIP is
-an Apple Numbers file mislabeled .xlsx. Export a genuine Excel file first.
-
-OCTOBER 25, 2026 — FRONTAL LOG BAND-POWER OUTPUTS
+Current EEG and HR outputs (December 16, 2026)
 ------------------------------------------------
-data/analysis_data/eeg/eeg_frontal_log_bandpower_long.csv
-    Each processed, rate-screen-eligible EEG with a mapped timepoint contributes
-    six rows: two frontal channels (AF7/AF8) × three bands (theta/alpha/beta).
-    Contains subject_id, timepoint, recording_phase, measurement_timing,
-    channel, band, linear power, log10_power, n_windows, processing/QC fields.
+outputs/eeg/audit/EEG_Usability_Report.txt  
+    Annotation-independent list of candidates for manual review.
 
-data/analysis_data/eeg/eeg_frontal_log_bandpower_wide.csv
-    One subject per row; 18 log10_power features for anticipation/pre_vr,
-    acute_stress_response/post_vr, and recovery/recovery. Missing features
-    remain blank instead of using outdated historical results.
+outputs/eeg/screening/ and outputs/eeg/calculation_qc/
+    Screening eligibility and the separate reviewed calculation diagnostics.
 
-outputs/eeg/bandpower/sub_###/###_<phase>_eeg_FrontalLogPower.csv
-    Per-recording absolute mean band power and log10 band power for AF7/AF8.
-    Generated also for eligible baseline and miscellaneous EEG phases.
+outputs/eeg/bandpower/sub_###/
+    Reviewed recording PSD, spectrogram, per-band powers and window QC.
+    The legacy _Result.csv is whitespace-delimited. Its beta/alpha row
+    now stores ln(beta/alpha) of mean linear powers.
 
 data/analysis_data/eeg/eeg_batch_processing_report.csv
-    Adds six columns: af7_theta_log10_power, af7_alpha_log10_power,
-    af7_beta_log10_power, af8_theta_log10_power,
-    af8_alpha_log10_power, af8_beta_log10_power.
+    Collection status and AF7/AF8 log10 theta, alpha and beta values.
 
-Log = log10(mean linear spectral power), NOT log of ratio, mean of logarithms,
-or dB. Outputs do not by themselves indicate clean data or a stress effect.
-POST-VR is not a direct EEG measurement made during VR stress.
+data/analysis_data/eeg/eeg_frontal_log_bandpower_long.csv and _wide.csv
+    Reviewed paired-cohort features. The wide table includes baseline,
+    anticipation/pre-VR, acute_stress_response/post-VR and recovery phases.
+
+data/analysis_data/eeg/eeg_reviewed_phase_bandpower_long.csv
+    Reviewed phase features available before the calculable-pair restriction.
+
+outputs/eeg/phase_report/EEG_Phase_Power_Report.txt
+    Subject-level phases and contrasts. Both frontal channels are required
+    for frontal results. Band power is log10(mean linear power). The ratio
+    is ln(mean beta power) minus ln(mean alpha power).
+
+data/analysis_data/heart_rate/heart_rate_summary_wide.csv
+    Includes the complete-stage mean and peak HR reactivity in bpm.
+    Mean HR reactivity averages prep, speech and math, then subtracts
+    pre-VR. Peak HR reactivity uses the maximum of the three stage means.
+    Incomplete inputs leave the combined measures missing.

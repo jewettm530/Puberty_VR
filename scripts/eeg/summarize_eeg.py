@@ -95,7 +95,7 @@ def main() -> None:
     write_eeg_usability_report()
 
 
-def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Path | None = None) -> Path | None:
+def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Path | None = None, *, include_other_phases=False) -> Path | None:
     """Report only subjects with passing, preprocessed pre/post VR EEG pairs."""
     from collections import Counter
     from datetime import datetime
@@ -129,7 +129,7 @@ def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Pat
 
     recordings['subject'] = recordings.subject.map(subject_id)
     recordings['phase'] = recordings.phase.astype(str).str.strip().str.lower()
-    windows_file = source_dir/'eeg_window_qc_and_power.csv'
+    windows_file = source_dir/'eeg_screening_windows.csv' if include_other_phases else source_dir/'eeg_window_qc_and_power.csv'
     if not windows_file.exists():
         raise ValueError('Window-level audit is required for usability screening. Rerun EEG_Audit.py.')
     windows = pd.read_csv(windows_file, dtype={'subject': str})
@@ -179,16 +179,19 @@ def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Pat
                      'quality_verified':count_matches})
     screened = pd.DataFrame(rows, columns=list(recordings.columns)+[
         'quality_total','quality_paired','quality_af7','quality_af8','quality_verified'])
-    passing = screened[
-        screened.phase.isin(['pre_vr','post_vr'])
-        & screened.preprocessing_status.eq('COMPLETED') & screened.status.eq('AUDITED')
+    screened['passes_quality_screen'] = (
+        screened.preprocessing_status.eq('COMPLETED') & screened.status.eq('AUDITED')
         & screened.quality_verified.eq(True) & screened.quality_total.gt(0)
         & screened.quality_paired.ge(5)
         & (screened.quality_paired/screened.quality_total).ge(.5)
-    ].copy()
+    )
+    passing = screened[screened.passes_quality_screen & screened.phase.isin(['pre_vr','post_vr'])].copy()
     phase_counts = passing.groupby('subject').phase.nunique()
     subjects = sorted(phase_counts[phase_counts.eq(2)].index)
     passing = passing[passing.subject.isin(subjects)].copy()
+    if include_other_phases:
+        screened['matched_pre_post'] = screened.subject.isin(subjects)
+        screened.to_csv(source_dir/'eeg_screening_decisions.csv', index=False)
     passing['_phase_order'] = passing.phase.map({'pre_vr':0,'post_vr':1})
     passing = passing.sort_values(['subject','_phase_order'])
     priorities_file = source_dir/'eeg_review_priorities.csv'
@@ -210,11 +213,10 @@ def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Pat
         '  Report-only quality screen: no amplitude, flatline, constant-run or',
         '  boundary flags in either channel; valid data are required. Manual marks are ignored.',
         '  Calculation acceptance counts alone are NOT used to establish usability.', '',
-        'Only passing pre/post pairs are listed. Baseline, recovery, unmatched',
-        'recordings and subjects with either phase failing the screen are omitted.', '',
+        'Pre/post candidates are listed as matched passing pairs.', '',
         'PROCESSING',
         '  Fixed 2-s Hann Welch epochs, 1-s step, nominal 256 Hz.',
-        '  Subjects 039-052 use only the second half of each recording.',
+        '  Baseline from subject 039 onward uses the second elapsed half. Other phases use the full recording.',
         '  This report is generated BEFORE manual annotations and subject overrides.',
         '  Human BAD_ marks and manual subject exclusions do not affect this screen.',
         '  Automatic artifact warnings affect THIS REPORT quality screen only.',
@@ -263,6 +265,16 @@ def write_eeg_usability_report(audit_dir: Path | None = None, screening_dir: Pat
                     warnings = 'None reported' if pd.isna(warnings) or not str(warnings).strip() else str(warnings).replace('|', ', ')
                     lines.append('    Audit warnings (report-only quality screen): '+warnings)
             lines.append('')
+    if include_other_phases:
+        lines.extend(['', 'BASELINE AND RECOVERY CANDIDATES', ''])
+        candidates = screened[screened.passes_quality_screen & screened.phase.isin(['baseline','recovery'])]
+        for rec in candidates.sort_values(['subject','phase']).to_dict('records'):
+            lines.append(f"  {rec['recording']} | {rec['quality_paired']}/{rec['quality_total']} paired quality windows")
+        if candidates.empty:
+            lines.append('  None passed.')
+        lines.extend(['', 'RECORDINGS WITH SOURCE OR PREPROCESSING ISSUES', ''])
+        for rec in screened[~screened.status.eq('AUDITED')].to_dict('records'):
+            lines.append(f"  {rec['recording']} | {rec['status']} | {rec.get('error', '')}")
     lines.extend(['', 'Counts describe overlapping channel-windows, not distinct artifact events.',
                   'Source: annotation-independent outputs/eeg/screening/ tables.',
                   'The full audit CSVs retain all recording statuses and exclusion details.'])
@@ -278,6 +290,6 @@ if __name__ == "__main__":
                         help='Regenerate the matched pre/post report from existing audit outputs')
     args = parser.parse_args()
     if args.usability_only:
-        write_eeg_usability_report()
+        write_eeg_usability_report(include_other_phases=True)
     else:
         main()

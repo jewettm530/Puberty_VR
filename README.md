@@ -281,24 +281,23 @@ Repeated participant-level measures are tested once per person, while session-va
 </details>
 See `PROJECT_AUDIT.md` for the completed code/data audit and remaining manual-review items.
 
-## One-command update after adding subjects (October 2026)
+Use the [installation guide](INSTALL_COMPLETE_REPORT_UPDATE.txt) when applying this source update to an existing checkout.
 
-Add new files to the appropriate `data/raw/subject_data/sub###/` folder,
-using the existing phase-specific naming scheme. From the project root:
+## Workflow after adding subjects or changing EEG annotations
+
+Add recordings to the appropriate `data/raw/subject_data/sub###/` folder. Screen the raw EEG first, then review the candidates in MNE before calculating spectra.
 
 ```bash
+python3 scripts/eeg/EEG_Audit.py
+python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase baseline
 python3 scripts/run_all_analyses.py
 ```
 
-This runs raw-data inventory and validation, JATOS JSON conversion,
-heart-rate summaries, EEG file-availability summaries, screened **AF7/AF8**
-beta-to-alpha spectral processing, learning and strategy analyses, multimodal
-merging/correlations, and (if valid classifications are available) the age-group
-comparison and follow-up figures. Do **not** assume the EEG spectral results
-are scientifically reliable just because processing completed: the automatic
-sampling-rate check does **not** detect all motion, electrode or muscle artifacts.
-The schema-based `*_eeg_available` field means the recording can be opened;
-it does **not** mean it has passed spectral QC.
+The viewer command is an example. Review applicable phases and continuous spans before running calculations. The full runner uses the saved screen and source-matched manual reviews. Use `python3 scripts/eeg/run_reviewed_eeg.py --skip-associations` for the reviewed EEG outputs alone. See the [EEG workflow](scripts/eeg/EEG_Audit_README.md) for the gate, output paths, and crop migration.
+
+EEG theta uses 4–7 Hz. Baseline from subject 039 onward uses the second elapsed half. All other phases use full recordings. The shared ratio is ln(β/α) from mean linear band power, with linear channel averaging first for frontal results.
+
+Combined HR reactivity for all analyses and new poster figures is the arithmetic mean of the **prep, speech, and math** phase means minus the pre-VR mean HR in bpm. All four phases are required. Recompute sample counts and estimates before updating poster figures or text.
 
 Useful optional commands:
 
@@ -311,10 +310,6 @@ python3 scripts/run_all_analyses.py --strict-age-groups  # treat missing ages as
 
 `--standardize` **renames raw files**. First preview the standardizer alone
 (`python3 scripts/setup/standardize_file_names.py`) and review `rename_log.csv`.
-`--allow-unverified-eeg` permits unknown-rate recordings, marked unverified;
-it never overrides a known sampling-rate mismatch. It is **not** recommended
-for the primary scientific analysis.
-
 A structured, machine-readable run report is written to
 `outputs/pipeline_run_status.json`, with stage status, durations, optional
 age-comparison status, and (when performed) EEG processing counts. The EEG

@@ -5,46 +5,12 @@ import pandas as pd
 from scipy import stats
 
 # This module configures the non-interactive Matplotlib backend.
-from multimodal_associations import MIN_N, OUT, build, sid
+from multimodal_associations import MIN_N, OUT, build
 from learning_rates.reward_value_alpha import prepare_behavior_data
-from project_paths import EEG_OUTPUTS_DIR, PLEARNING_DIR
+from project_paths import PLEARNING_DIR
+from heart_rate.reactivity import MEAN_REACTIVITY_LABEL
 
 import matplotlib.pyplot as plt
-
-
-def frontal_theta_change():
-    """Calculate post-minus-pre log10 theta from paired AF7/AF8 windows."""
-    audit = EEG_OUTPUTS_DIR / "audit" / "eeg_window_qc_and_power.csv"
-    keys = ["subject_id", "phase", "recording", "window_index"]
-    columns = ["subject", *keys[1:], "channel", "theta", "paired_pass", "audit_version"]
-    windows = pd.read_csv(audit, usecols=columns)
-    from eeg.eeg_selection import filter_windows
-    windows=filter_windows(windows,EEG_OUTPUTS_DIR.parents[1])
-    windows["subject_id"] = sid(windows["subject"])
-    windows = windows.loc[
-        windows["phase"].isin(["pre_vr", "post_vr"])
-        & windows["channel"].isin(["AF7", "AF8"])
-    ].dropna(subset=keys).copy()
-
-    recordings = windows[keys[:3]].drop_duplicates()
-    if recordings.duplicated(keys[:2]).any():
-        raise ValueError("More than one EEG recording for a subject and phase.")
-
-    total = windows.groupby(keys[:2])["window_index"].nunique()
-    windows["theta"] = pd.to_numeric(windows["theta"], errors="coerce")
-    accepted = windows.loc[
-        windows["paired_pass"].astype(str).str.lower().eq("true")
-        & np.isfinite(windows["theta"])
-        & windows["theta"].gt(0)
-    ]
-    paired = accepted.pivot(index=keys, columns="channel", values="theta")
-    paired = paired.reindex(columns=["AF7", "AF8"]).dropna()
-    by_phase = paired.mean(axis=1).groupby(level=keys[:2])
-    count = by_phase.size().reindex(total.index, fill_value=0)
-    eligible = count.ge(1)  # Cohort is selected explicitly; do not reapply automatic retention screening.
-    phase_power = np.log10(by_phase.mean().reindex(total.index).where(eligible))
-    phase_power = phase_power.unstack().reindex(columns=["pre_vr", "post_vr"])
-    return (phase_power["post_vr"] - phase_power["pre_vr"]).rename("theta_change")
 
 
 def learning_gain_change():
@@ -95,16 +61,14 @@ def plot_panel(ax, hr, outcome, title, ylabel):
     ax.axvline(0, color="0.6", lw=0.8)
     ax.axhline(0, color="0.6", lw=0.8)
     ax.set_title(f"{title}\n{label}", loc="left", fontsize=11)
-    ax.set_xlabel("Mean speech and arithmetic HR − pre-VR HR (bpm)")
+    ax.set_xlabel(MEAN_REACTIVITY_LABEL)
     ax.set_ylabel(ylabel)
 
 
 def main():
     data = build().set_index("subject_id")
-    hr = data[["vr_speech_mean_hr", "vr_math_mean_hr"]].mean(
-        axis=1, skipna=False
-    ) - data["pre_vr_mean_hr"]
-    theta = frontal_theta_change()
+    hr = data["hr_mean_vr_vs_pre"]
+    theta = data["eeg_post_minus_pre_frontal_theta"]
     gain = learning_gain_change()
     folder = OUT / "figures"
     folder.mkdir(parents=True, exist_ok=True)

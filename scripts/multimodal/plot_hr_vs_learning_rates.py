@@ -19,7 +19,9 @@ from project_paths import (  # noqa: E402
 )
 
 OUT = MULTIMODAL_OUTPUTS_DIR / "heart_rate_learning_correlations"
-HR_LABEL = "Mean speech and arithmetic HR − pre-VR HR (bpm)"
+from heart_rate.reactivity import MEAN_REACTIVITY_LABEL, task_hr_summary
+
+HR_LABEL = MEAN_REACTIVITY_LABEL
 OUTCOMES = {
     "delta_slope": ("Change in linear learning slope", "Post − pre slope (percentage points per trial)"),
     "delta_k": ("Change in exponential learning rate", "Post − pre k (per trial)"),
@@ -35,9 +37,10 @@ def load_measures():
     hr_columns = ["pre_vr_mean_hr", "vr_prep_mean_hr", "vr_speech_mean_hr", "vr_math_mean_hr"]
     hr = pd.read_csv(
         HEART_RATE_ANALYSIS_DATA_DIR / "heart_rate_summary_wide.csv",
-        usecols=["subject_id", *hr_columns],
+        usecols=lambda column: column in ["subject_id", *hr_columns],
         dtype={"subject_id": "string"},
     )
+    hr = hr.reindex(columns=["subject_id", *hr_columns])
     for frame in (learning, hr):
         frame["subject_id"] = frame["subject_id"].str.strip().str.zfill(3)
         if frame["subject_id"].isna().any():
@@ -47,9 +50,7 @@ def load_measures():
     numeric = [*OUTCOMES, *hr_columns]
     data[numeric] = data[numeric].apply(pd.to_numeric, errors="coerce")
     data[numeric] = data[numeric].replace([np.inf, -np.inf], np.nan)
-    data["mean_speech_math_minus_pre_hr"] = data[
-        ["vr_speech_mean_hr", "vr_math_mean_hr"]
-    ].mean(axis=1, skipna=False) - data["pre_vr_mean_hr"]
+    _, data["hr_mean_vr_vs_pre"], _ = task_hr_summary(data)
     for stage in ("prep", "speech", "math"):
         data[f"{stage}_minus_pre_hr"] = (
             data[f"vr_{stage}_mean_hr"] - data["pre_vr_mean_hr"]
@@ -73,7 +74,7 @@ def summarize(pair):
 
 def main():
     data = load_measures()
-    main_hr = "mean_speech_math_minus_pre_hr"
+    main_hr = "hr_mean_vr_vs_pre"
     # Use the same people when directly comparing the two learning metrics.
     matched = data[[main_hr, *OUTCOMES]].dropna()
     records = []

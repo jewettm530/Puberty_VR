@@ -63,9 +63,7 @@ def print_audit_flags(project, source, channel, audit_windows=None, limit=20):
     if audit_windows is not None:
         audit_path = audit_windows
     else:
-        options = [project / 'outputs' / 'eeg' / folder / 'eeg_window_qc_and_power.csv'
-                   for folder in ('audit',)]
-        audit_path = next((q for q in options if q.exists()), options[-1])
+        audit_path = project / 'outputs/eeg/screening/eeg_screening_windows.csv'
     if not audit_path.exists():
         print(f'No audit window report at: {audit_path}; pass --audit-windows if stored elsewhere')
         return
@@ -312,7 +310,7 @@ def main():
     pdf = export_full_recording_pdf(data, output, channels, args.pdf_page_seconds, args.scale_uv)
     print('Saved full annotated EEG PDF:', pdf)
     print('Saved manual intervals:',csv_path)
-    print('Rerun EEG_Audit.py then process_all_eeg.py to apply matching BAD_ intervals.')
+    print('Run run_reviewed_eeg.py to apply matching BAD_ intervals.')
 
 
 if __name__ == '__main__':

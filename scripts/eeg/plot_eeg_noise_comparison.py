@@ -17,7 +17,7 @@ from zipfile import BadZipFile
 import numpy as np
 import pandas as pd
 
-import EEG_Audit as audit
+import calculate_reviewed_eeg as audit
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 

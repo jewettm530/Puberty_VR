@@ -3,12 +3,12 @@
 Run from the project root:
     python3 scripts/eeg/preprocessing.py recording.csv --no-show
 
-Only explicitly selected recordings are analyzed. Per-recording crop settings
-retain the previous second-half crop where the user requested it; other
-recordings use the complete timeline and human BAD_ marks. A full 512-sample epoch at 256 Hz
+Only explicitly selected recordings are analyzed. Baseline from subject 039
+onward keeps the second elapsed half. Other recordings use the full timeline.
+Human BAD_ marks apply to the matching recording and channel. A full 512-sample epoch at 256 Hz
 is required. Epochs advance by 256 samples (50% overlap). Every PSD uses the
 same fixed Hann taper, original 1024-point FFT and density scaling in microvolt^2/Hz.
-Finite contiguous spans are not joined across gaps or the eyes-open boundary.
+Filtering and epoching operate on contiguous spans in the retained timeline.
 
 Muse RAW values are interpreted as microvolts with a 725-microvolt DC offset.
 Set --raw-offset-uv 0 for already signed microvolt recordings. Amplitude, flatline and boundary heuristics are audit warnings only. Only
@@ -38,20 +38,22 @@ NFFT = 1024
 CHANNELS = ("AF7", "AF8")
 EEG_CHANNEL_NAMES = ["RAW_TP9", "RAW_AF7", "RAW_AF8", "RAW_TP10"]
 AUX_CHANNEL_NAMES = ["AUX_1", "AUX_2", "AUX_3", "AUX_4"]
-VERSION = "6.0-selected-reviewed-eeg"
-# Waveform preprocessing is unchanged. Keep the previous source/settings identity
-# so saved post-preprocessing human annotations remain valid after this policy change.
+if __package__:
+    from .metrics import BANDS as REPORT_BANDS, VERSION, log_beta_alpha
+else:
+    from metrics import BANDS as REPORT_BANDS, VERSION, log_beta_alpha
+# Preserve the identity recipe for recordings with unchanged waveforms and crops.
+# A changed selection or crop changes the per-recording hash.
 PREPROCESSING_ID_VERSION = "4.2-eyes-open-welch2s-original-layout"
 ARTIFACT_POLICY = "manual_BAD_only"
 TAPER = signal.windows.hann(WINDOW_LENGTH, sym=False)
-BANDS = {"theta": (4., 8.), "alpha": (8., 13.), "beta": (13., 30.),
-         "gamma": (30., 45.), "whole": (4., 45.)}
-RESULT_ROWS = ("theta / gamma", "beta / alpha", "theta / whole",
+BANDS = {**REPORT_BANDS, "gamma": (30., 45.), "whole": (4., 45.)}
+RESULT_ROWS = ("theta / gamma", "ln(beta / alpha)", "theta / whole",
                "alpha / whole", "beta / whole", "gamma / whole")
 QC_COLUMNS = [
     "channel", "start_s", "end_s", "window_index", "stop_index", "timing_ok",
     "theta", "alpha", "beta", "gamma", "whole", "high_beta", "hf_warning",
-    "slow_1_4_warning", "ratio", "hf_beta_indicator", "raw_ptp", "raw_max_jump",
+    "slow_1_4_warning", "log_beta_alpha_ratio", "hf_beta_indicator", "raw_ptp", "raw_max_jump",
     "boundary_fraction_observed", "filtered_ptp", "max_abs_input_uv",
     "max_abs_filtered_uv", "amplitude_rejected", "amplitude_warning", "manual_rejected",
     "hard_reasons", "warning_reasons", "automatic_pass", "hard_pass",
@@ -74,6 +76,17 @@ def read_csv(path):
             with archive.open(names[0]) as handle:
                 return pd.read_csv(handle, low_memory=False)
     return pd.read_csv(path, low_memory=False)
+
+
+def discover(root: Path):
+    # Subject directory can itself be root; recursively supports nested CSV and ZIP.
+    for p in sorted(root.rglob('*')):
+        if not p.is_file() or p.name.startswith('._') or '__MACOSX' in p.parts or p.name.startswith('.'):
+            continue
+        if not re.search(r'eeg', p.name, re.I) or re.search(r'(?:_Result|_summary|_qc|_audit)\.csv$',p.name,re.I):
+            continue
+        if p.suffix.lower() in ('.csv','.zip'):
+            yield p
 
 
 def recording_identity(path):
@@ -210,8 +223,7 @@ def read_manual_intervals(directory, metadata):
 def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                       min_average_rate=180., gap_factor=3.5, timing_tolerance=.08,
                       flat_std=.05, flat_run_ms=125., bound_fraction=.01,
-                      manual_dir=None, require_manual_review=True, screening=False,
-                      allow_supplemental_phases=False, project_root=None):
+                      manual_dir=None, require_manual_review=True, screening=False):
     """The sole implementation of cropping, filtering, epoch QC and PSD."""
     path = Path(path)
     if not np.isfinite([raw_offset_uv, amplitude_limit_uv, min_average_rate,
@@ -230,23 +242,10 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
             f"Not full-rate: median {median_hz:.2f}, average {average_hz:.2f} Hz")
     # Half of acquisition duration, not half of CSV rows (metadata rows may be mixed in).
     from eeg_selection import project_for_source, is_selected, load_selection
-    project = Path(project_root).resolve() if project_root is not None else project_for_source(path)
-    cutoff = 0.
-    if screening:
-        cutoff=float((t[-1]+1/FS)/2) if 39<=int(subject)<=52 else 0.
-    elif project is not None:
-        supplemental = allow_supplemental_phases and phase in {'baseline', 'recovery'}
-        choice = load_selection(project)
-        if supplemental:
-            # Report-only phases for subjects already selected by the pre/post
-            # screen. This does not add phases to the main calculation cohort.
-            if not choice.loc[choice.subject_id.eq(subject), 'include'].any():
-                raise IneligibleRecording('NOT_SELECTED: subject excluded by EEG analysis selection')
-        else:
-            if not is_selected(project,subject,phase,path.name):
-                raise IneligibleRecording('NOT_SELECTED: excluded by explicit EEG analysis selection')
-            choice=choice[choice.subject_id.eq(subject)&choice.phase.eq(phase)].iloc[0]
-            cutoff=float(choice.get('selection_cutoff_s',0.))
+    project = project_for_source(path)
+    if not screening and project is not None and not is_selected(project, subject, phase, path.name):
+        raise IneligibleRecording('NOT_SELECTED: excluded by explicit EEG analysis selection')
+    cutoff = float((t[-1] + 1 / FS) / 2) if phase == 'baseline' and int(subject) >= 39 else 0.
     first = int(np.searchsorted(t, cutoff, side="left"))
     eeg_names = loaded["eeg_names"]
     diagnostic_channels = [name.removeprefix("RAW_") for name in eeg_names]
@@ -254,7 +253,7 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
     frontal_indices = [diagnostic_channels.index(channel) for channel in CHANNELS]
     times = t[first:]
     if len(times) < WINDOW_LENGTH:
-        raise IneligibleRecording("Selected eyes-open interval has fewer than 512 samples")
+        raise IneligibleRecording("Selected recording interval has fewer than 512 samples")
     spans = identify_spans(times, gap_factor)
     centered = raw - raw_offset_uv
     filtered = prefilter_valid_spans(centered, spans)
@@ -268,7 +267,7 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
         "raw_offset_uv": raw_offset_uv, "amplitude_limit_uv": amplitude_limit_uv,
         "gap_factor": gap_factor, "timing_tolerance": timing_tolerance,
         "flat_std": flat_std, "flat_run_ms": flat_run_ms, "bound_fraction": bound_fraction,
-        "selection": "second_half_eyes_open" if cutoff else "whole_recording",
+        "selection": "second_half_baseline" if cutoff else "whole_recording",
         "selection_cutoff_s": cutoff, "analysis_start_s": float(times[0]),
         "analysis_end_s": float(times[-1] + 1 / FS),
         "original_duration_s": float(t[-1] + 1 / FS),
@@ -285,6 +284,12 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
     identity.update(t.tobytes())
     identity.update(loaded["timestamps"].tobytes())
     metadata["preprocessing_id"] = identity.hexdigest()
+    if not screening and project is not None:
+        selection = load_selection(project)
+        entry = selection.loc[selection.subject_id.eq(subject) & selection.phase.eq(phase)].iloc[0]
+        reported_id = entry.get('report_preprocessing_id', '')
+        if reported_id and reported_id != metadata['preprocessing_id']:
+            raise IneligibleRecording('Source or preprocessing settings changed. Rerun EEG_Audit.py.')
     metadata["artifact_exclusion_policy"] = ARTIFACT_POLICY
     metadata["automatic_flags_are_warnings"] = True
     if screening:
@@ -295,8 +300,18 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
             manual_dir=project/'outputs/eeg/manual_annotations'/('sub'+subject)
         manual, ignored = read_manual_intervals(manual_dir, metadata)
         review_files=[] if manual_dir is None else [p.name for p in Path(manual_dir).glob(path.stem+'_*_intervals.csv') if p.name not in ignored]
-    if not screening and project is not None and require_manual_review and not review_files:
-        raise IneligibleRecording('MISSING_MATCHING_MANUAL_REVIEW: no source-matched annotation CSV, including an explicit empty review')
+    if not screening and require_manual_review:
+        if not review_files:
+            raise IneligibleRecording('MISSING_MATCHING_MANUAL_REVIEW: save a matching review, including empty reviews')
+        scope_by_span = {}
+        for name in review_files:
+            suffix = name[len(path.stem):]
+            match = re.fullmatch(r'_(AF7_AF8|AF7|AF8)_processed_[0-9a-f]+_span(\d+)_intervals\.csv', suffix)
+            if match:
+                scope_by_span.setdefault(int(match[2]), set()).update(match[1].split('_'))
+        span_count = sum(b-a >= WINDOW_LENGTH for a, b in spans)
+        if any(scope_by_span.get(i, set()) != set(CHANNELS) for i in range(1, span_count+1)):
+            raise IneligibleRecording('INCOMPLETE_MANUAL_REVIEW: save AF7 and AF8 reviews for each complete span')
     metadata['stage']='pre_annotation_screening' if screening else 'reviewed_calculations'
     metadata['manual_review_files']=review_files
     metadata["ignored_annotation_files"] = ignored
@@ -359,12 +374,12 @@ def process_recording(path, *, raw_offset_uv=725., amplitude_limit_uv=200.,
                     filtered_ptp=float(np.ptp(clean)) if np.isfinite(clean).all() else np.nan,
                     max_abs_input_uv=float(np.nanmax(np.abs(before))) if np.isfinite(before).any() else np.nan,
                     max_abs_filtered_uv=float(np.nanmax(np.abs(clean))) if np.isfinite(clean).any() else np.nan)
-                if not reasons:
+                if not reasons and not screening:
                     _, psd = compute_psd(clean + raw_offset_uv, noverlap=0)
                     window_spectra[ci] = psd
                     row.update({name: float(band_power(frequencies, psd[:, None], lo, hi)[0])
                                 for name, (lo, hi) in bands.items()})
-                    row["ratio"] = row["beta"]/row["alpha"] if row["alpha"] > 0 else np.nan
+                    row["log_beta_alpha_ratio"] = log_beta_alpha(row["beta"], row["alpha"])
                     row["hf_beta_indicator"] = row["hf_warning"]/row["beta"] if row["beta"] > 0 else np.nan
                 rows.append(row)
             spectra.append(window_spectra)
@@ -403,7 +418,7 @@ def load_preprocessed(path):
     with np.load(path, allow_pickle=False) as stored:
         result = {key: stored[key].copy() for key in stored.files if key != "metadata"}
         result["metadata"] = json.loads(str(stored["metadata"]))
-    if result["metadata"]["version"] not in (VERSION, PREPROCESSING_ID_VERSION, "5.0-manual-artifact-exclusions"):
+    if result["metadata"]["version"] != VERSION:
         raise ValueError("Rebuild EEG with the current preprocessing.py before manual review")
     result["windows"] = pd.read_csv(Path(path).with_name(Path(path).stem + "_WindowQC.csv"),
                                    keep_default_na=False)
@@ -509,6 +524,8 @@ def plot_diagnostics(result):
 def export_outputs(result, csv_path, output_dir, *, save_figure=False,
                    save_spectrogram=True, show_figure=False):
     """Export accepted-epoch PSDs and legacy-compatible band tables."""
+    if result["metadata"]["stage"] != "reviewed_calculations" or not result["metadata"]["manual_review_files"]:
+        raise ValueError("Spectral exports require matching manual review files")
     folder = Path(output_dir)
     folder.mkdir(parents=True, exist_ok=True)
     stem = Path(csv_path).stem
@@ -540,8 +557,11 @@ def export_outputs(result, csv_path, output_dir, *, save_figure=False,
         rows = result["diagnostic_windows"]
         accepted = rows[(rows.channel == name.removeprefix("RAW_")) & rows.hard_pass]
         for row, (num, den) in enumerate(pairs):
-            values = accepted[num]/accepted[den]
-            matrix[row,ci] = float(values.replace([np.inf,-np.inf],np.nan).mean())
+            if (num, den) == ("beta", "alpha"):
+                matrix[row, ci] = log_beta_alpha(accepted.beta.mean(), accepted.alpha.mean())
+            else:
+                values = accepted[num] / accepted[den]
+                matrix[row, ci] = float(values.replace([np.inf, -np.inf], np.nan).mean())
     pd.DataFrame(frontal).to_csv(folder / (stem+"_FrontalLogPower.csv"), index=False)
     pd.DataFrame(psd_rows).to_csv(folder / (stem+"_PSD.csv"), index=False)
     result_path = folder / (stem+"_Result.csv")

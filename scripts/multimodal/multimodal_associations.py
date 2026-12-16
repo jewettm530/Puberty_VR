@@ -25,7 +25,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy import stats
-import statsmodels.api as sm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from project_paths import (  # noqa: E402
@@ -62,8 +61,10 @@ def build():
     hrlearn = read_unique(MULTIMODAL_ANALYSIS_DATA_DIR / "heart_rate_learning_subject_summary.csv")
     eeg = read_unique(EEG_ANALYSIS_DATA_DIR / "eeg_frontal_log_bandpower_wide.csv")
     from eeg.eeg_selection import load_selection
+    from eeg.metrics import VERSION, frontal_log10_power, log_beta_alpha_from_log10
+    from heart_rate.reactivity import task_hr_summary
     measurements=pd.read_csv(EEG_ANALYSIS_DATA_DIR/'eeg_frontal_log_bandpower_long.csv',dtype={'subject_id':str})
-    if not measurements.pipeline_version.eq('6.0-selected-reviewed-eeg').all():
+    if not measurements.pipeline_version.eq(VERSION).all():
         raise ValueError('EEG measurements are stale. Run scripts/eeg/run_reviewed_eeg.py first.')
     allowed=load_selection(EEG_ANALYSIS_DATA_DIR.parents[2])
     allowed=set(allowed.loc[allowed.include,'subject_id'])
@@ -78,7 +79,7 @@ def build():
     merged["has_learning_change"] = merged["delta_k"].notna()
     merged["has_eeg"] = merged["eeg_join"].ne("left_only")
     merged = merged.drop(columns="eeg_join")
-    # EEG frontal mean: average of valid AF7/AF8 channels, retaining single-channel
+    # EEG frontal mean: log10 of the average linear AF7/AF8 channel powers, retaining single-channel
     # values only in channel-specific columns; frontal requires both channels.
     for phase in ("baseline", "anticipation", "acute_stress_response", "recovery"):
         for band in BANDS:
@@ -88,12 +89,11 @@ def build():
                     merged[key] = np.nan
                 merged[key] = pd.to_numeric(merged[key], errors="coerce")
             keys = [f"{phase}_{ch}_{band}_log10_power" for ch in ("af7", "af8")]
-            merged[f"{phase}_frontal_{band}"] = merged[keys].mean(axis=1, skipna=False)
+            merged[f"{phase}_frontal_{band}"] = frontal_log10_power(merged[keys[0]], merged[keys[1]])
         for ch in SENSORS:
             def power(band):
                 return merged[f"{phase}_{ch}_{band}_log10_power"] if ch != "frontal" else merged[f"{phase}_frontal_{band}"]
-            # Difference of log powers = log10(beta/alpha); no exponentiation.
-            merged[f"{phase}_{ch}_log_beta_alpha_ratio"] = power("beta") - power("alpha")
+            merged[f"{phase}_{ch}_log_beta_alpha_ratio"] = log_beta_alpha_from_log10(power("beta"), power("alpha"))
     # These source labels refer to measurement order, not VR-task EEG:
     # anticipation = preVR; acute_stress_response = postVR.
     for ch in SENSORS:
@@ -113,13 +113,10 @@ def build():
     merged["hr_prep_vs_pre"] = merged.vr_prep_mean_hr - merged.pre_vr_mean_hr
     merged["hr_speech_vs_pre"] = merged.vr_speech_mean_hr - merged.pre_vr_mean_hr
     merged["hr_math_vs_pre"] = merged.vr_math_mean_hr - merged.pre_vr_mean_hr
-    tasks = merged[["vr_prep_mean_hr", "vr_speech_mean_hr", "vr_math_mean_hr"]]
-    # Require all three stages for a comparable combined VR index.
-    merged["hr_mean_vr_vs_pre"] = tasks.mean(axis=1, skipna=False) - merged.pre_vr_mean_hr
-    merged["hr_max_vr_vs_pre"] = tasks.max(axis=1, skipna=False) - merged.pre_vr_mean_hr
+    mean_task, merged["hr_mean_vr_vs_pre"], merged["hr_max_vr_vs_pre"] = task_hr_summary(merged)
     merged["hr_post_minus_pre"] = merged.post_vr_mean_hr - merged.pre_vr_mean_hr
     merged["hr_recovery_minus_post"] = merged.recovery_mean_hr - merged.post_vr_mean_hr
-    merged["hr_post_minus_mean_vr"] = merged.post_vr_mean_hr - tasks.mean(axis=1, skipna=False)
+    merged["hr_post_minus_mean_vr"] = merged.post_vr_mean_hr - mean_task
     return merged.sort_values("subject_id").reset_index(drop=True)
 
 
@@ -195,6 +192,8 @@ def correlations(df):
 
 
 def models(df):
+    import statsmodels.api as sm
+
     rows = []
     # No automatic feature selection; avoid fitting unstable interactions by default.
     specs = [
@@ -269,7 +268,8 @@ def main():
               "notes": ["Associations, not causal effects", "FDR within family and priority", "No missing data imputed",
                         "EEG anticipation=preVR and acute_stress_response=postVR; no EEG recorded during prep/speech/math",
                         "HR recovery_mean_hr is recovery; Plearn1 before preVR, Plearn2 after postVR",
-                        "EEG frontal averages require both AF7 and AF8", "No interaction models fitted due to sample-size concerns"]}
+                        "EEG uses theta 4–7 Hz, frontal linear channel averaging before log10, and ln(beta/alpha)",
+                        "Mean HR reactivity requires prep, speech and math phase means and pre-VR HR", "No interaction models fitted due to sample-size concerns"]}
     (OUT / "analysis_manifest.json").write_text(json.dumps(report, indent=2))
     print(f"Saved multimodal associations to {OUT}; subject dataset: {DATA_FILE}")
 

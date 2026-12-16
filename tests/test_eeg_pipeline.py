@@ -17,6 +17,7 @@ class ReviewedEEGTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
         shutil.copytree(SCRIPTS/'eeg',self.root/'scripts/eeg',ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy2(SCRIPTS/'project_paths.py', self.root/'scripts/project_paths.py')
         self.selection=self.root/'data/metadata/eeg_analysis_selection.csv'
         self.selection.parent.mkdir(parents=True)
         self.rows=[{'subject_id':sid,'phase':phase,'recording':f'{sid}_{phase}_eeg.csv',
@@ -100,23 +101,52 @@ class ReviewedEEGTests(unittest.TestCase):
         self.assertFalse(q.amplitude_rejected.any())
         self.assertEqual(data['metadata']['manual_bad_intervals'],1)
 
-    def test_crop_is_per_recording_not_automatic_subject_rule(self):
-        p=self.source('039')
-        path,original=self.review(p,[('BAD_eyes_closed','AF7|AF8',0.,4.)])
-        full=prep.process_recording(p)
-        self.assertEqual(full['times'][0],0.)
-        self.assertTrue(full['windows'].loc[full['windows'].start_s.lt(4),'manual_rejected'].all())
-        for r in self.rows:
-            if r['subject_id']=='039' and r['phase']=='pre_vr':r['selection_cutoff_s']=6.
+    def test_second_elapsed_half_applies_only_to_baseline_from_039(self):
+        for sid, phase, start in [('038','baseline',0), ('039','baseline',6),
+                                  ('053','baseline',6), ('039','pre_vr',0),
+                                  ('052','post_vr',0), ('053','recovery',0)]:
+            with self.subTest(sid=sid, phase=phase):
+                data = prep.process_recording(self.source(sid, phase), screening=True)
+                self.assertAlmostEqual(data['times'][0], start)
+                self.assertTrue(np.isnan(data['psd']).all())
+        path = self.source('039')
+        for row in self.rows:
+            if row['subject_id'] == '039' and row['phase'] == 'pre_vr':
+                row['selection_cutoff_s'] = 6.
         self.save_selection()
-        # Explicit crop changes source/settings identity; don't reuse incompatible marks.
-        with self.assertRaisesRegex(prep.IneligibleRecording,'MISSING_MATCHING_MANUAL_REVIEW'):
-            prep.process_recording(p)
-        path.unlink()
-        self.review(p,[('BAD_blink','AF7',8.1,8.2)])
-        cropped=prep.process_recording(p)
-        self.assertEqual(cropped['times'][0],6.)
-        self.assertEqual(cropped['metadata']['selection'],'second_half_eyes_open')
+        self.review(path)
+        self.assertEqual(prep.process_recording(path)['times'][0], 0.)
+
+    def test_real_screen_then_reviewed_run_with_four_phases(self):
+        raw = [self.source('039', phase) for phase in ('baseline','pre_vr','post_vr','recovery')]
+        self.command('EEG_Audit')
+        audit_dir = self.root/'outputs/eeg/audit'
+        report = audit_dir/'EEG_Usability_Report.txt'
+        before = report.read_bytes()
+        self.assertIn('039_baseline_eeg.csv', before.decode())
+        self.assertFalse((self.root/'outputs/eeg/bandpower').exists())
+        # Mimic the viewer's explicitly saved empty and nonempty review files.
+        for path in raw[:3]:
+            bundle = self.root/'data/processed/eeg/sub039'/(path.stem+'_Preprocessed.npz')
+            meta = prep.load_preprocessed(bundle)['metadata']
+            folder = self.root/'outputs/eeg/manual_annotations/sub039'
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"{path.stem}_AF7_AF8_processed_{meta['preprocessing_id'][:12]}_span1_intervals.csv"
+            marks = ([{'preprocessing_id':meta['preprocessing_id'], 'label':'BAD_blink',
+                       'affected_channels':'AF7', 'recording_start_s':2.1, 'recording_end_s':2.2}]
+                     if meta['phase']=='post_vr' else [])
+            pd.DataFrame(marks, columns=['preprocessing_id','label','affected_channels',
+                                         'recording_start_s','recording_end_s']).to_csv(folder/name,index=False)
+        self.command('run_reviewed_eeg', '--skip-associations', '--skip-noise-plots')
+        self.assertEqual(before, report.read_bytes())
+        report_path = self.root/'outputs/eeg/phase_report/EEG_Phase_Power_Report.txt'
+        text = report_path.read_text()
+        self.assertIn('Subject 039', text)
+        self.assertIn('Recovery | N/A | N/A | N/A | N/A', text)
+        qc = pd.read_csv(self.root/'outputs/eeg/calculation_qc/eeg_window_qc_and_power.csv')
+        self.assertTrue(qc.loc[qc.manual_rejected.eq(True), 'hard_pass'].eq(False).all())
+        self.assertGreater(qc.manual_rejected.eq(True).sum(), 0)
+        self.assertTrue(qc.loc[qc.phase.eq('baseline'), 'start_s'].ge(6).all())
 
     def test_review_is_required_and_source_changes_invalidate_it(self):
         p=self.source()
@@ -143,7 +173,7 @@ class ReviewedEEGTests(unittest.TestCase):
         report.parent.mkdir(parents=True);report.write_text('Frozen source report: do not edit\n')
         for phase in ('pre_vr','post_vr'):
             p=self.source(phase=phase);self.review(p,[('BAD_','AF7|AF8',3.1,3.2)])
-        self.command('EEG_Audit','--skip-review-figures','--no-preprocessing-figures')
+        self.command('calculate_reviewed_eeg','--skip-review-figures','--no-preprocessing-figures')
         self.command('process_all_eeg')
         long=pd.read_csv(self.root/'data/analysis_data/eeg/eeg_frontal_log_bandpower_long.csv',dtype={'subject_id':str})
         self.assertEqual(set(long.subject_id),{'038'})
@@ -153,7 +183,7 @@ class ReviewedEEGTests(unittest.TestCase):
         # Mark all of post bad: neither member of the analysis pair enters cohort outputs.
         p=self.root/'data/raw/subject_data/sub038/038_post_vr_eeg.csv'
         self.review(p,[('BAD_','AF7|AF8',0.,12.)])
-        self.command('EEG_Audit','--skip-review-figures','--no-preprocessing-figures')
+        self.command('calculate_reviewed_eeg','--skip-review-figures','--no-preprocessing-figures')
         self.command('process_all_eeg')
         self.assertTrue(pd.read_csv(self.root/'data/analysis_data/eeg/eeg_frontal_log_bandpower_long.csv').empty)
 

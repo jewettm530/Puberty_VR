@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 from datetime import datetime
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -19,18 +20,18 @@ def main():
     parser.add_argument('--skip-noise-plots',action='store_true')
     parser.add_argument('--tiff',action='store_true',help='Also regenerate the large combined TIFF figures')
     args=parser.parse_args()
-    from screen_eeg import screen, update_analysis_selection
-    # Stage 1 is independent of annotations and manual subject decisions.
-    screen(PROJECT)
+    from screen_eeg import update_analysis_selection
     update_analysis_selection(PROJECT)
-    selection=load_selection(PROJECT)
+    load_selection(PROJECT)
     report=PROJECT/'outputs/eeg/audit/EEG_Usability_Report.txt'
     digest=hashlib.sha256(report.read_bytes()).hexdigest()
+    settings = json.loads((PROJECT/'outputs/eeg/screening/screening_settings.json').read_text())
+    offset = str(settings['raw_offset_uv'])
     backup=PROJECT/'outputs'/('eeg_previous_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     backup.mkdir(parents=True)
     # Move previous active calculations away from readers; preserve raw data,
     # preprocessing datasets, manual annotations and the supplied report.
-    targets=['outputs/eeg/bandpower','outputs/eeg/noise_comparison',
+    targets=['outputs/eeg/bandpower','outputs/eeg/noise_comparison','outputs/eeg/calculation_qc',
              'outputs/eeg/reviewed_analysis','data/analysis_data/eeg']
     if not args.skip_associations:
         targets+=['outputs/multimodal/associations']
@@ -48,16 +49,14 @@ def main():
             target=PROJECT/'data/analysis_data/eeg'/name
             target.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(source,target)
-    for source in (PROJECT/'outputs/eeg/audit').glob('*.csv'):
-        dest=backup/'audit'/source.name;dest.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(source,dest)
     env={**os.environ,'MPLBACKEND':'Agg'}
     def run(script,*options):
         subprocess.run([sys.executable,str(PROJECT/'scripts'/script),*options],cwd=PROJECT,env=env,check=True)
-    run('eeg/EEG_Audit.py','--skip-review-figures',*(['--preprocessing-figures'] if args.tiff else ['--no-preprocessing-figures']))
+    run('eeg/calculate_reviewed_eeg.py','--raw-offset-uv',offset,'--skip-review-figures',*(['--preprocessing-figures'] if args.tiff else ['--no-preprocessing-figures']))
     run('eeg/process_all_eeg.py')
+    run('eeg/report_reviewed_eeg.py')
     run('eeg/eeg_phase_report.py')
-    if not args.skip_noise_plots:run('eeg/plot_eeg_noise_comparison.py')
+    if not args.skip_noise_plots:run('eeg/plot_eeg_noise_comparison.py', '--raw-offset-uv', offset)
     if not args.skip_associations:
         run('multimodal/multimodal_associations.py')
         run('multimodal/plot_poster_associations.py')

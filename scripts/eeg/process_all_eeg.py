@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aggregate EXISTING outputs of preprocessing.py; never process EEG.
 
-Run AFTER EEG_Audit.py (which calls preprocessing.py first).
+Run after calculate_reviewed_eeg.py.
 The preprocessor is the sole source of spectral filtering and PSD routines.
 This script reads the already-exported _FrontalLogPower.csv tables, checks
 preprocessing/audit status when available, and creates cohort-level tables.
@@ -24,20 +24,20 @@ PHASE_TO_TIMEPOINT = {
 }
 CHANNELS = ('AF7', 'AF8')
 BANDS = ('theta', 'alpha', 'beta')
-PIPELINE_VERSION = '6.0-selected-reviewed-eeg'
+from metrics import VERSION as PIPELINE_VERSION
 
 
-def collect(project: Path, *, include_unverified: bool = False) -> int:
+def collect(project: Path) -> int:
     from eeg_selection import load_selection, is_selected
     load_selection(project)
     output_root = project / 'outputs' / 'eeg'
-    audit_file = output_root / 'audit' / 'eeg_recording_qc.csv'
+    audit_file = output_root / 'calculation_qc' / 'eeg_recording_qc.csv'
     band_root = output_root / 'bandpower'
     target = project / 'data' / 'analysis_data' / 'eeg'
     # Honor installed project's existing analysis-data path when available.
     target.mkdir(parents=True, exist_ok=True)
-    if not band_root.is_dir() and not audit_file.is_file():
-        raise FileNotFoundError(f'No preprocessing outputs or audit found: {band_root}. Run EEG_Audit.py first.')
+    if not audit_file.is_file():
+        raise FileNotFoundError(f'No preprocessing outputs or audit found: {band_root}. Run calculate_reviewed_eeg.py first.')
 
     if audit_file.exists():
         audit = pd.read_csv(audit_file, dtype={'subject': str}).fillna('')
@@ -57,7 +57,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
             continue
         sid = m.group(1).zfill(3)
         for path in sorted(folder.glob('*_FrontalLogPower.csv')):
-            phase = re.sub(r'^\d+_', '', path.name.removesuffix('_FrontalLogPower.csv')).removesuffix('_eeg')
+            phase = re.sub(r'^\d+_', '', path.name.removesuffix('_FrontalLogPower.csv')).removesuffix('_eeg').lower()
             if phase not in PHASE_TO_TIMEPOINT or not is_selected(project,sid,phase):
                 continue
             audit_rec = audit_lookup.get((sid, phase))
@@ -65,9 +65,9 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
             processing_status = str(getattr(audit_rec, 'preprocessing_status', 'UNKNOWN'))
             # Reject stale preprocessing exports when the latest audit did not
             # confirm that preprocessing completed for this recording.
-            if audit_lookup and audit_rec is None:
+            if audit_rec is None:
                 continue
-            if not include_unverified and processing_status != 'COMPLETED':
+            if processing_status != 'COMPLETED':
                 continue
             row = {'subject_id': sid, 'phase': phase,
                    'timepoint': PHASE_TO_TIMEPOINT[phase],
@@ -77,7 +77,7 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
             try:
                 data = pd.read_csv(path)
                 if 'pipeline_version' not in data or not data.pipeline_version.eq(PIPELINE_VERSION).all():
-                    raise ValueError('Outdated EEG export. Rerun EEG_Audit.py with the updated scripts.')
+                    raise ValueError('Outdated EEG export. Rerun run_reviewed_eeg.py with the updated scripts.')
                 metadata_path = path.with_name(path.name.replace('_FrontalLogPower.csv','_Processing.json'))
                 metadata = json.loads(metadata_path.read_text())
                 if not is_selected(project,sid,phase,metadata.get('recording')) or not metadata.get('manual_review_files'):
@@ -137,7 +137,8 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
             complete.setdefault(item['subject_id'],set()).add((item['phase'],item['channel'],item['band']))
     required={(p,c,b) for p in ('pre_vr','post_vr') for c in CHANNELS for b in BANDS}
     eligible={sid for sid,measurements in complete.items() if required.issubset(measurements)}
-    long=[item for item in long if item['subject_id'] in eligible]
+    reviewed_phases = long
+    long=[item for item in reviewed_phases if item['subject_id'] in eligible]
     for item in report:
         if item['subject_id'] not in eligible and item.get('summary_status','').startswith('COLLECTED'):
             item['summary_status']='INCOMPLETE_ANALYSIS_PAIR'
@@ -156,6 +157,8 @@ def collect(project: Path, *, include_unverified: bool = False) -> int:
                                           for ch in CHANNELS for band in BANDS]
     report_df.reindex(columns=columns).to_csv(target / 'eeg_batch_processing_report.csv', index=False)
     long_df.to_csv(target / 'eeg_frontal_log_bandpower_long.csv', index=False)
+    pd.DataFrame(reviewed_phases, columns=long_columns).to_csv(
+        target / 'eeg_reviewed_phase_bandpower_long.csv', index=False)
 
     wide_cols = ['subject_id'] + [f'{tp}_{ch.lower()}_{band}_log10_power'
                                   for tp in PHASE_TO_TIMEPOINT.values()
@@ -182,10 +185,8 @@ def main() -> int:
                                       if (parent / 'data' / 'raw' / 'subject_data').is_dir()),
                                      Path(__file__).resolve().parents[2]),
                         help='Root Puberty_VR folder')
-    parser.add_argument('--include-unverified', action='store_true',
-                        help='Include exports without a confirmed COMPLETED preprocessing status')
     args = parser.parse_args()
-    return collect(args.project.resolve(), include_unverified=args.include_unverified)
+    return collect(args.project.resolve())
 
 
 if __name__ == '__main__':

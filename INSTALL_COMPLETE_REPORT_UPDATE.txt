@@ -1,0 +1,47 @@
+PUBERTY & VR COMPLETE SOURCE UPDATE — DECEMBER 16, 2026
+
+Merge the entire ZIP into the existing Puberty_VR root, with scripts/eeg
+and scripts/heart_rate at their existing locations. Replace the supplied
+source files together. Keep your local data, annotations and outputs.
+The archive includes the modules required by the EEG report and HR pipeline.
+The source comparison used the supplied Archive(20261216-181234).zip and
+GitHub main at d7aba331caa756cbfb73511b55c12080ba555aa8.
+
+1. Run screening from the project root.
+   python3 scripts/eeg/EEG_Audit.py
+   Read outputs/eeg/audit/EEG_Usability_Report.txt to see which EEGs to review.
+
+2. Annotate the current waveforms.
+   Open each applicable recording with scripts/eeg/EEG_Manual_Review.py.
+   Baseline from subject 039 onward uses the second elapsed half.
+   Every other recording uses the full timeline.
+   Review recordings again wherever this changes their prior crop.
+   Matching annotations can be reused when the source and crop are unchanged.
+
+3. Calculate reviewed EEG and generate the report.
+   python3 scripts/eeg/run_reviewed_eeg.py --skip-associations
+   This uses source-matched manual reviews and excludes windows that
+   overlap human BAD intervals. The report includes both overall summary
+   tables and subject tables. Unreviewed or unavailable phases show N/A.
+
+4. Refresh all analyses and poster figure inputs when the reviews are ready.
+   python3 scripts/run_all_analyses.py
+   HR reactivity uses mean prep, speech and math HR minus pre-VR HR.
+   All four phases are required. Update any existing poster files using
+   the corresponding recomputed figures, estimates and sample sizes.
+
+For report formatting alone after current reviewed tables have been created:
+   python3 scripts/eeg/eeg_phase_report.py
+
+Review these outputs:
+   outputs/eeg/reviewed_analysis/eeg_reviewed_recording_coverage.csv
+   outputs/eeg/phase_report/EEG_Phase_Power_Report.txt
+   outputs/multimodal/associations/figures/
+
+Theta is 4–7 Hz. Alpha and beta retain the current 8–13 and 13–30 Hz bands.
+The beta/alpha endpoint uses the natural log of the mean-power ratio.
+Frontal band values average AF7 and AF8 in linear units before logging.
+
+See scripts/eeg/EEG_Audit_README.md for recording review commands and
+EEG_PHASE_SUMMARY_README.txt for the summary logic. The optional archival
+RT200 tests require the separate engagement analysis source module files.

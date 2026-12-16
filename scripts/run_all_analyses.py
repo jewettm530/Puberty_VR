@@ -3,13 +3,14 @@
 
 From project root: python3 scripts/run_all_analyses.py
 
-All required stages stop on failure. EEG_Audit.py runs preprocessing and records
-individual-file exclusions before process_all_eeg.py collects the power tables.
+All required stages stop on failure. Run EEG_Audit.py and review the candidate
+EEGs before running this pipeline. The EEG runner uses the saved usability
+screen and matching manual reviews.
 Age comparisons are optional when the required classification
 workbook is missing, unreadable, or missing subjects; they are NEVER silently
 performed using guessed ages. See outputs/pipeline_run_status.json for status.
 
-Options: --dry-run, --skip-eeg, --no-eeg-plots, --allow-unverified-eeg,
+Options: --dry-run, --skip-eeg, --no-eeg-plots,
          --standardize, --strict-age-groups, --skip-age-comparison.
 """
 from __future__ import annotations
@@ -57,6 +58,7 @@ STEPS_AFTER_EEG = [
     "multimodal/build_multimodal_dataset.py",
     "multimodal/heart_rate_learning_correlations.py",
     "multimodal/multimodal_associations.py",
+    "multimodal/plot_poster_associations.py",
 ]
 AGE_STEPS = [
     "multimodal/compare_minors_to_older.py",
@@ -120,8 +122,6 @@ def main() -> int:
                         help="Apply raw filename renames (review a dry-run of the standardizer first).")
     parser.add_argument("--skip-eeg", action="store_true", help="Do not run spectral EEG preprocessing.")
     parser.add_argument("--eeg", action="store_true", help="Compatibility flag; EEG already runs by default.")
-    parser.add_argument("--allow-unverified-eeg", action="store_true",
-                        help="Allow the collector to include exports without confirmed preprocessing completion.")
     parser.add_argument("--no-eeg-plots", action="store_true",
                         help="Skip optional EEG audit review galleries.")
     parser.add_argument("--strict-age-groups", action="store_true",
@@ -130,7 +130,7 @@ def main() -> int:
                         help="Skip age comparison explicitly and mark its previous outputs as not current.")
     parser.add_argument("--dry-run", action="store_true", help="Show steps; write no files.")
     args = parser.parse_args()
-    if not RAW_SUBJECTS.is_dir():
+    if not args.dry_run and not RAW_SUBJECTS.is_dir():
         parser.error(f"Raw subject directory not found: {RAW_SUBJECTS}")
     if args.skip_age_comparison and args.strict_age_groups:
         parser.error("--skip-age-comparison and --strict-age-groups cannot be combined")
@@ -191,8 +191,8 @@ def main() -> int:
         for script in STEPS_BEFORE_EEG:
             run(script)
         if not args.skip_eeg:
-            run("eeg/run_reviewed_eeg.py", "--skip-associations", "--tiff",
-                *(["--skip-noise-plots"] if args.no_eeg_plots else []))
+            run("eeg/run_reviewed_eeg.py", "--skip-associations",
+                *(["--skip-noise-plots"] if args.no_eeg_plots else ["--tiff"]))
             status["eeg_spectral_processing"] = "completed_with_file_level_qc_report"
             report = PROJECT / "data" / "analysis_data" / "eeg" / "eeg_batch_processing_report.csv"
             if report.exists():

@@ -126,7 +126,7 @@ run_all_analyses.py
     by outputs/minor_comparison/NOT_CURRENT.txt. Failed required scripts stop.
 
 eeg/process_all_eeg.py
-    Batch discovery and frontal beta/alpha spectral preprocessing. Supports CSV
+    Reviewed frontal spectral aggregation and ln(beta/alpha) reporting. Supports CSV
     and single-CSV ZIP archives. Detects likely downsampled exports, logs
     per-recording skipped/processed/failed status in
     data/analysis_data/eeg/eeg_batch_processing_report.csv.
@@ -143,7 +143,7 @@ OCTOBER 25, 2026 — FRONTAL LOG POWER EXTENSION
 ---------------------------------------------
 scripts/PreprocessingScript_v1.py
     Existing spectral preprocessing retained, plus per-file AF7 and AF8
-    absolute theta (4–8), alpha (8–13), beta (13–30) linear power and
+    absolute theta (4–7), alpha (8–13), beta (13–30) linear power and
     log10 of mean power, saved in <stem>_FrontalLogPower.csv.
     --no-plots in the batch runner avoids constructing the large figure.
 
@@ -156,3 +156,18 @@ scripts/eeg/process_all_eeg.py
 scripts/run_all_analyses.py
     Existing default EEG stage automatically runs the above code. No new
     invocation flag is needed. Recommended: --no-eeg-plots.
+
+
+December 16, 2026 workflow
+EEG_Audit.py / screen_eeg.py
+    Pre-annotation signal QC, candidate report and waveform bundles.
+calculate_reviewed_eeg.py / run_reviewed_eeg.py
+    Apply cohort selection and saved human BAD intervals, calculate PSD and
+    band power, and export calculation QC separately. The runner orchestrates
+    aggregation and reporting without regenerating the screening report.
+eeg_phase_report.py
+    Present reviewed phase power and contrasts. Frontal power averages both
+    channels on the linear scale. The beta/alpha endpoint is ln(beta/alpha).
+heart_rate/reactivity.py
+    Shared prep, speech and math mean minus pre-VR definition. Requires all
+    four phases and feeds HR summaries, associations and poster figures.

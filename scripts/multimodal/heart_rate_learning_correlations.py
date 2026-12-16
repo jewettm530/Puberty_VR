@@ -26,8 +26,8 @@ Heart-rate stress indices
 * Preparation reactivity = prep mean HR - pre-VR mean HR
 * Speech reactivity      = speech mean HR - pre-VR mean HR
 * Math reactivity        = math mean HR - pre-VR mean HR
-* Mean stress reactivity = mean of available prep/speech/math reactivity
-* Maximum stress reactivity = max of available prep/speech/math reactivity
+* Mean stress reactivity = mean prep/speech/math HR minus pre-VR (all stages required)
+* Maximum stress reactivity = max prep/speech/math HR minus pre-VR (all stages required)
 
 The script also performs secondary correlations with post-stress learning and
 recovery measures, but these are kept separate from the primary FDR family.
@@ -260,16 +260,8 @@ def build_hr_table() -> pd.DataFrame:
     available = [c for c in needed if c in hr.columns]
     hr = hr[available].copy()
 
-    reactivity_cols = [
-        c for c in ["prep_hr_reactivity", "speech_hr_reactivity", "math_hr_reactivity"]
-        if c in hr.columns
-    ]
-    hr["mean_stress_reactivity"] = hr[reactivity_cols].mean(axis=1, skipna=True)
-    hr["max_stress_reactivity"] = hr[reactivity_cols].max(axis=1, skipna=True)
-
-    # Avoid creating an apparent value when every stress phase is missing.
-    no_reactivity = hr[reactivity_cols].isna().all(axis=1)
-    hr.loc[no_reactivity, ["mean_stress_reactivity", "max_stress_reactivity"]] = np.nan
+    from heart_rate.reactivity import task_hr_summary
+    _, hr["mean_stress_reactivity"], hr["max_stress_reactivity"] = task_hr_summary(hr)
 
     return hr.sort_values("subject_id").reset_index(drop=True)
 
@@ -437,7 +429,8 @@ def write_report(
         f.write("1) Does greater VR-stressor HR reactivity predict a change in learning rate?\n")
         f.write("2) Does greater VR-stressor HR reactivity predict a change in win-stay or lose-switch behavior?\n\n")
         f.write(f"Subjects in merged dataset: {data['subject_id'].nunique()}\n")
-        f.write(f"Subjects with both learning sessions: {complete_prepost}\n\n")
+        f.write(f"Subjects with both learning sessions: {complete_prepost}\n")
+        f.write("Combined HR reactivity uses prep, speech and math vs pre-VR; all four phases are required.\n\n")
 
         def section(title: str, frame: pd.DataFrame) -> None:
             f.write(title + "\n")

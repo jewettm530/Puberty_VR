@@ -1,6 +1,10 @@
 """Explicit recording eligibility, frozen from the user's supplied usability report."""
 from pathlib import Path
 import pandas as pd
+if __package__:
+    from .metrics import VERSION
+else:
+    from metrics import VERSION
 
 MANUALLY_UNUSABLE = {'029','035','045'}
 
@@ -14,7 +18,7 @@ def normalize_subject(value):
 def load_selection(project):
     path=Path(project)/'data/metadata/eeg_analysis_selection.csv'
     if not path.is_file():
-        raise FileNotFoundError(f'Missing explicit EEG analysis selection: {path}. Install the supplied selection CSV.')
+        raise FileNotFoundError(f'Missing explicit EEG analysis selection: {path}. Run EEG_Audit.py, then run_reviewed_eeg.py.')
     table=pd.read_csv(path,dtype={'subject_id':str},keep_default_na=False)
     table['subject_id']=table.subject_id.map(normalize_subject)
     table['include']=table.include.astype(str).str.lower().eq('true')
@@ -25,7 +29,7 @@ def load_selection(project):
         raise ValueError('EEG selection has duplicate subject/phase rows')
     enabled=table[table.include]
     phases=enabled.groupby('subject_id').phase.agg(set)
-    if any(p!={'pre_vr','post_vr'} for p in phases):
+    if any(not {'pre_vr','post_vr'}.issubset(p) for p in phases):
         raise ValueError('EEG analysis selection requires complete pre_vr/post_vr pairs')
     return table
 
@@ -46,7 +50,7 @@ def project_for_source(path):
 
 def filter_windows(table, project):
     """Restrict derived EEG analyses, including readers that bypass cohort tables."""
-    if 'audit_version' not in table or not table.audit_version.eq('6.0-selected-reviewed-eeg').all():
+    if 'audit_version' not in table or not table.audit_version.eq(VERSION).all():
         raise ValueError('Stale EEG audit: run scripts/eeg/run_reviewed_eeg.py first')
     selection=load_selection(project)
     selected=selection[selection.include]

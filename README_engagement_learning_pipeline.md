@@ -1,5 +1,10 @@
 # RT200 engagement screening and learning analysis
 
+This is reference documentation for the archived RT200 package. The December
+16 project snapshot does not include its optional runner or helpers. For any
+future combined HR reactivity analysis, use the current project's mean prep,
+speech and math HR minus pre-VR definition and require all four phases.
+
 This package contains the current scripts, their required helpers, tests, and reports. It reproduces the decided rules without the earlier first-half/last-half deterioration screen or median +/-2 SD RT rule. Place/merge its `scripts`, `tests`, and documentation files into your existing Puberty_VR project. Original processed or raw data are not modified. The included output files are a snapshot of the verified run; rerunning replaces these pipeline outputs.
 
 ## Run everything

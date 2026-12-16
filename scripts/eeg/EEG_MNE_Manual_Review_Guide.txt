@@ -2,11 +2,12 @@ MANUAL REVIEW OF SAVED PREPROCESSED EEG
 
 Run these commands from your Puberty_VR project root.
 
-1. Generate the preprocessed recording, audit warnings and PSD outputs.
+1. Generate review waveforms and candidate quality flags.
 
    python3 scripts/eeg/EEG_Audit.py
 
-   Subjects 039–052 use the second half of every recording by elapsed time.
+   Baseline from subject 039 onward uses the second elapsed half.
+   Other phases use the full recording.
    Each channel uses complete 2-second epochs stepped every second.
    The +/-200 µV threshold produces an audit warning only. It does not reject
    windows. Only your matching human BAD_ annotations exclude artifacts.
@@ -63,9 +64,8 @@ Run these commands from your Puberty_VR project root.
    seconds and overlays annotations from all matching saved review CSVs in
    this output folder. AF7/AF8 scope is respected. Missing samples remain
    blank, timing gaps separate spans, and spikes remain visible in full.
-   Unmarked sections may not have been reviewed. For subjects 039-052 this
-   covers the saved eyes-open second half; the excluded first half is not
-   part of the preprocessed recording.
+   For baselines from subject 039 onward, the PDF begins at the second
+   elapsed half. Other recordings use their full timelines.
 
    To export existing annotations without opening MNE:
 
@@ -80,13 +80,11 @@ Run these commands from your Puberty_VR project root.
    Existing notes are preserved when reopening the same review. The default
    output folder is also the folder scanned by the preprocessing pipeline.
    If using a custom --output-dir, copy its intervals CSV into the default
-   subject annotation folder before the next audit.
+   subject annotation folder before the calculation run.
 
 6. Apply the human BAD_ intervals to final PSD and band estimates.
 
-   python3 scripts/eeg/EEG_Audit.py
-   python3 scripts/eeg/process_all_eeg.py
-   python3 scripts/eeg/summarize_eeg.py
+   python3 scripts/eeg/run_reviewed_eeg.py --skip-associations
 
    Automatic amplitude, flatline, constant-run and boundary flags do not
    exclude any complete finite epoch. Invalid timing, missing/nonfinite data
@@ -94,8 +92,8 @@ Run these commands from your Puberty_VR project root.
 
    Each full epoch overlapping a matching human BAD_ interval is rejected for
    its affected channel. Paired power requires both channels to pass. The
-   collector uses these same decisions. Recording approvals and manual notes
-   are tracked separately in outputs/eeg/audit/eeg_manual_review.csv.
+   collector uses these same decisions. Save both channels in every complete
+   span, including an empty review where no human BAD marks are needed.
 
    A changed source, crop or processing setting creates a new preprocessing
    ID. The viewer opens a new review filename. Old IDs and raw-based reviews
@@ -124,8 +122,8 @@ See EEG_Audit_README.md for the full output definitions and methods.
 
 UPGRADING EXISTING REVIEWS
 
-This update keeps the version-4.2 source/settings preprocessing identity,
-so matching saved manual annotations remain valid. Regenerate calculations
-with EEG_Audit.py, process_all_eeg.py and summarize_eeg.py in that order.
-The analysis identity changes to record the new manual-only artifact policy.
-Regenerate PDFs with --export-pdf-only to remove earlier automatic overlays.
+Re-run EEG_Audit.py to build current review waveforms. Saved annotations
+bind to the original source and retained crop. A changed crop creates a new
+identity. Review the current waveform and save matching files before
+calculation. Reviews with unchanged source, waveform settings and crop can
+still match. Regenerate PDFs with --export-pdf-only after review.
