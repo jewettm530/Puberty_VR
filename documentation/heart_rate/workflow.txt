@@ -1,0 +1,5 @@
+summarize_heart_rate.py reads Polar exports and writes heart_rate_summary_long.csv and heart_rate_summary_wide.csv under data/analysis_data/heart_rate/. Use the long table for phase-level inspection and the wide table for participant-level joins.
+
+reactivity.py defines mean reactivity as mean(Prep, Speech, Math) minus Pre-VR, and peak reactivity as max(Prep, Speech, Math) minus Pre-VR. The complete-stage summaries require all four values. A positive result means HR was higher during stress than during Pre-VR, in bpm.
+
+hr_analysis.py is a separate analysis that generates HR_recordings.csv (phase recordings), HR_Individual.csv (subject values), HR_update.csv (updated measures), HR_Summary.csv (phase summary), HR_groups.csv (group membership), and figures. Its statistics files include HR_ANOVA_complete_case.csv, HR_pairwise_*.csv and HR_statistics_status.csv. Check the complete-case sample before interpreting an across-phase ANOVA. Run the separate analysis after learning if using learner-group comparisons.

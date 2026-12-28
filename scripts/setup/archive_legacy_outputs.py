@@ -33,7 +33,7 @@ def main() -> int:
     if not found:
         print("No recognized legacy items found.")
         return 0
-    archive = (PROJECT_ROOT / "outputs" / "_archived_legacy" /
+    archive = (PROJECT_ROOT / "outputs" / "setup" / "archive" /
                datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     for item in found:
         print(("ARCHIVE" if args.apply else "WOULD ARCHIVE"), item,

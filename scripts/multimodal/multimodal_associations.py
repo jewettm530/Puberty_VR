@@ -14,6 +14,13 @@ Missing measurements remain missing; no zero-filling or imputation is performed.
 """
 from __future__ import annotations
 
+# Shared project modules
+import sys as _pipeline_sys
+from pathlib import Path as _PipelinePath
+_pipeline_scripts = _PipelinePath(__file__).resolve().parents[2] / "scripts"
+_pipeline_sys.path[:0] = [str(_pipeline_scripts / "setup"), str(_pipeline_scripts)]
+
+
 import json
 import sys
 import warnings

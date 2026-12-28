@@ -13,15 +13,15 @@ Use Python 3.10 or newer. From your project root:
 
 ```bash
 python3 -m pip install -r requirements_learning_pipeline.txt
-python3 scripts/learning_rates/run_engagement_learning_pipeline.py
+python3 scripts/learning_rate/run_engagement_learning_pipeline.py
 ```
 
-The runner first regenerates screening, then recomputes learning from the included cohort. It writes progress logs under `outputs/learning_rates/pipeline_logs/`. Statistical resampling and model refitting can take several minutes. Nothing is hard-coded to require 31 participants; the current data produce 31 complete included pairs.
+The runner first regenerates screening, then recomputes learning from the included cohort. It writes progress logs under `outputs/learning_rate/pipeline_logs/`. Statistical resampling and model refitting can take several minutes. Nothing is hard-coded to require 31 participants; the current data produce 31 complete included pairs.
 
 To run learning without supplemental HR:
 
 ```bash
-python3 scripts/learning_rates/run_engagement_learning_pipeline.py --skip-hr
+python3 scripts/learning_rate/run_engagement_learning_pipeline.py --skip-hr
 ```
 
 HR is supplemental and automatically skipped if the processed HR file is unavailable. It is never used for participant eligibility. To reproduce the previously reported supplemental correlations, use the corrected processed HR summary described below and do not use `--skip-hr`.
@@ -29,18 +29,18 @@ HR is supplemental and automatically skipped if the processed HR file is unavail
 To run from another location:
 
 ```bash
-python3 /path/to/Puberty_VR/scripts/learning_rates/run_engagement_learning_pipeline.py --project-root /path/to/Puberty_VR
+python3 /path/to/Puberty_VR/scripts/learning_rate/run_engagement_learning_pipeline.py --project-root /path/to/Puberty_VR
 ```
 
 Documented noncompliance defaults to subject 034, based on your reported admission. To set a different documented list, supply `--known-noncompliant 34 99` with actual documented IDs. Supply `--known-noncompliant` with no IDs to clear that list. Do not add IDs merely because they learn poorly. The runner rebuilds cohort membership from the session screen each time.
 
 ## Scripts included
 
-- `scripts/learning_rates/run_engagement_learning_pipeline.py`: one-command entry point; runs steps in order and stops on errors.
-- `scripts/learning_rates/screen_task_engagement.py`: session and subject eligibility, trial flags, exact criteria, inclusion/exclusion reports, and input fingerprints.
-- `scripts/learning_rates/analyze_rt200_learning.py`: recomputes behavioral indices, fits asymmetric RL and exponential curves, performs paired comparisons and all correlation families, and generates figures.
-- `scripts/learning_rates/learning_analysis_helpers.py`: shared Spearman permutation/bootstrap and Holm/BH procedures.
-- `scripts/learning_rates/learning_analysis_reports.py`: generates readable TXT interpretation and summary directly from the current result tables.
+- `scripts/learning_rate/run_engagement_learning_pipeline.py`: one-command entry point; runs steps in order and stops on errors.
+- `scripts/learning_rate/screen_task_engagement.py`: session and subject eligibility, trial flags, exact criteria, inclusion/exclusion reports, and input fingerprints.
+- `scripts/learning_rate/analyze_rt200_learning.py`: recomputes behavioral indices, fits asymmetric RL and exponential curves, performs paired comparisons and all correlation families, and generates figures.
+- `scripts/learning_rate/learning_analysis_helpers.py`: shared Spearman permutation/bootstrap and Holm/BH procedures.
+- `scripts/learning_rate/learning_analysis_reports.py`: generates readable TXT interpretation and summary directly from the current result tables.
 
 These files do not depend on the earlier 26-person analysis scripts or their output tables. Older project analyses can remain in place, but they do not use this eligibility cohort automatically. Use this runner for the updated analyses.
 
@@ -68,7 +68,7 @@ These are retrospective, literature-informed operational rules, not a validated 
 
 ## Reports to read
 
-Under `outputs/learning_rates/task_engagement_screen_rt200/`:
+Under `outputs/learning_rate/task_engagement_screen_rt200/`:
 
 - `exclusion_criteria.txt`: exact rules, strict boundary comparisons, denominators, paired eligibility, and source studies.
 - `excluded_subjects_report.txt`: every excluded participant, their session-level counts/percentages, overlapping reasons, incomplete pairs, and included IDs.
@@ -76,7 +76,7 @@ Under `outputs/learning_rates/task_engagement_screen_rt200/`:
 - `engagement_screen_report.txt`: screening overview and diagnostic tables.
 - `screen_configuration.json`: machine-readable criteria and SHA256 hashes of input CSVs. The learning script refuses to use a stale screen if inputs changed.
 
-Under `outputs/learning_rates/rt200_learning_analysis/`:
+Under `outputs/learning_rate/rt200_learning_analysis/`:
 
 - **`learning_analysis_summary.txt`**: human-readable results and interpretations; mean/SD/change/CI, raw and corrected p-values, significant correlations, sensitivity results, boundaries, outlier IDs, acquisition and half-session tests, and optional HR.
 - `learning_analysis_report.txt`: expanded numerical audit and manifest.
@@ -112,7 +112,7 @@ If HR is skipped, its scatterplot panel is marked unavailable. All counts and ti
 ## Run the checks
 
 ```bash
-python3 tests/run_rt200_pipeline_checks.py
+python3 tests/learning_rate/run_rt200_pipeline_checks.py
 ```
 
 These checks cover strict threshold boundaries, timeout handling, fixed RT screening, RL gradients and feedback history, strategy adjacency, resampling, and output cohort integrity. No pytest installation is required.

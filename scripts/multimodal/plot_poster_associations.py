@@ -1,12 +1,19 @@
 """Generate the HR–theta and HR–learning figures for the VR stress poster."""
 
+# Shared project modules
+import sys as _pipeline_sys
+from pathlib import Path as _PipelinePath
+_pipeline_scripts = _PipelinePath(__file__).resolve().parents[2] / "scripts"
+_pipeline_sys.path[:0] = [str(_pipeline_scripts / "setup"), str(_pipeline_scripts)]
+
+
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 # This module configures the non-interactive Matplotlib backend.
 from multimodal_associations import MIN_N, OUT, build
-from learning_rates.reward_value_alpha import prepare_behavior_data
+from learning_rate.reward_value_alpha import prepare_behavior_data
 from project_paths import PLEARNING_DIR
 from heart_rate.reactivity import MEAN_REACTIVITY_LABEL
 

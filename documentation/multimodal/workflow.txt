@@ -1,0 +1,45 @@
+build_multimodal_dataset.py assembles data/analysis_data/multimodal/multimodal_subject_session_summary.csv. The subject/session key keeps behavioral session data aligned with participant-level measures.
+
+heart_rate_learning_correlations.py builds heart_rate_learning_subject_summary.csv under data/analysis_data/multimodal/ and tests HR/learning relationships. plot_hr_vs_learning_rates.py is a separately callable HR/learning visualization. multimodal_associations.py creates multimodal_associations_dataset.csv and outputs/multimodal/associations/ reports. sample_availability.csv and subject_inclusion_by_test.csv explain which observations support each analysis. correlations.csv lists associations, combined_models.csv lists model estimates and analysis_manifest.json records the run. Inspect sample size and group or phase coverage before interpreting associations. plot_poster_associations.py redraws figures from the association outputs.
+
+Optional age analyses use compare_minors_to_older.py followed by summarize_minor_comparison.py. They require the age classification workbook and should retain the existing master runner's workbook validation.
+
+AGE OUTPUT DETAILS
+------------------------
+data/analysis_data/minor_comparison/subject_age_groups.csv
+    De-identified subject IDs, workbook-derived age group, recorded age when
+    available, workbook source row, and multimodal inclusion status.
+
+data/analysis_data/minor_comparison/minor_vs_older_joined.csv
+    Full multimodal subject-session table with workbook-derived age group fields.
+
+outputs/multimodal/minor_comparison/minor_vs_older_numeric_comparisons.csv
+    Minor-versus-older descriptive statistics, Welch or Fisher test results,
+    effect sizes, and Benjamini-Hochberg adjusted p-values.
+
+outputs/multimodal/minor_comparison/minor_vs_older_data_availability.csv
+    Descriptive modality availability by age group; sample and row counts are not
+    treated as scientific outcomes.
+
+outputs/multimodal/minor_comparison/minor_vs_older_analysis_report.txt
+    Cohort coverage, audit checks, statistical test counts, and interpretation
+    cautions.
+
+outputs/multimodal/minor_comparison/minor_vs_older_key_results.csv
+    Focused 20-row table of learning, strategy, and heart-rate results with group
+    means/SDs, differences, Hedges' g, raw and FDR-adjusted p-values, and strategy
+    usage counts where applicable.
+
+outputs/multimodal/minor_comparison/minor_vs_older_strategy_use_counts.csv
+    Win-stay and lose-switch group means plus counts and percentages at or above a
+    conditional-probability threshold of 0.50.
+
+outputs/multimodal/minor_comparison/minor_vs_older_major_findings.txt
+    Plain-language summary of the major learning, strategy, heart-rate, and
+    statistical findings.
+
+outputs/multimodal/minor_comparison/figures/
+    Learning outcomes, win-stay/lose-switch strategies, heart-rate reactivity, and
+    exploratory standardized-effect PNG figures. Bars are means, error bars are
+    SEMs, and points are individual subjects.
+

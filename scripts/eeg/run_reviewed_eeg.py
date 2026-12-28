@@ -27,7 +27,7 @@ def main():
     digest=hashlib.sha256(report.read_bytes()).hexdigest()
     settings = json.loads((PROJECT/'outputs/eeg/screening/screening_settings.json').read_text())
     offset = str(settings['raw_offset_uv'])
-    backup=PROJECT/'outputs'/('eeg_previous_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    backup=PROJECT/'outputs'/'eeg'/'archive'/('eeg_previous_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     backup.mkdir(parents=True)
     # Move previous active calculations away from readers; preserve raw data,
     # preprocessing datasets, manual annotations and the supplied report.

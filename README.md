@@ -126,13 +126,13 @@ python3 scripts/heart_rate/summarize_heart_rate.py
 python3 scripts/eeg/summarize_eeg.py
 
 # Behavioral learning analysis
-python3 scripts/learning_rates/calculate_learning_rates.py
+python3 scripts/learning_rate/calculate_learning_rates.py
 
 # Build integrated participant-session dataset
 python3 scripts/multimodal/build_multimodal_dataset.py
 ```
 
-Additional behavioral and statistical analyses are available under `scripts/learning_rates/` and `scripts/multimodal/`.
+Additional behavioral and statistical analyses are available under `scripts/learning_rate/` and `scripts/multimodal/`.
 
 ---
 
@@ -290,10 +290,10 @@ Add recordings to the appropriate `data/raw/subject_data/sub###/` folder. Screen
 ```bash
 python3 scripts/eeg/EEG_Audit.py
 python3 scripts/eeg/EEG_Manual_Review.py --subject 039 --phase baseline
-python3 scripts/run_all_analyses.py
+python3 scripts/setup/run_all_analyses.py
 ```
 
-The viewer command is an example. Review applicable phases and continuous spans before running calculations. The full runner uses the saved screen and source-matched manual reviews. Use `python3 scripts/eeg/run_reviewed_eeg.py --skip-associations` for the reviewed EEG outputs alone. See the [EEG workflow](scripts/eeg/EEG_Audit_README.md) for the gate, output paths, and crop migration.
+The viewer command is an example. Review applicable phases and continuous spans before running calculations. The full runner uses the saved screen and source-matched manual reviews. Use `python3 scripts/eeg/run_reviewed_eeg.py --skip-associations` for the reviewed EEG outputs alone. See the [EEG workflow](documentation/eeg/EEG_Audit_README.md) for the gate, output paths, and crop migration.
 
 EEG theta uses 4–7 Hz. Baseline from subject 039 onward uses the second elapsed half. All other phases use full recordings. The shared ratio is ln(β/α) from mean linear band power, with linear channel averaging first for frontal results.
 
@@ -302,16 +302,16 @@ Combined HR reactivity for all analyses and new poster figures is the arithmetic
 Useful optional commands:
 
 ```bash
-python3 scripts/run_all_analyses.py --dry-run            # preview, no changes
-python3 scripts/run_all_analyses.py --no-eeg-plots       # avoid large TIFFs
-python3 scripts/run_all_analyses.py --skip-eeg           # behavioral & other stages only
-python3 scripts/run_all_analyses.py --strict-age-groups  # treat missing ages as failure
+python3 scripts/setup/run_all_analyses.py --dry-run            # preview, no changes
+python3 scripts/setup/run_all_analyses.py --no-eeg-plots       # avoid large TIFFs
+python3 scripts/setup/run_all_analyses.py --skip-eeg           # behavioral & other stages only
+python3 scripts/setup/run_all_analyses.py --strict-age-groups  # treat missing ages as failure
 ```
 
 `--standardize` **renames raw files**. First preview the standardizer alone
 (`python3 scripts/setup/standardize_file_names.py`) and review `rename_log.csv`.
 A structured, machine-readable run report is written to
-`outputs/pipeline_run_status.json`, with stage status, durations, optional
+`outputs/setup/pipeline_run_status.json`, with stage status, durations, optional
 age-comparison status, and (when performed) EEG processing counts. The EEG
 file-by-file QC audit is at
 `data/analysis_data/eeg/eeg_batch_processing_report.csv`. Check these **every
@@ -338,7 +338,7 @@ RL and age-filtered learning plots; it currently lacks `031`/`032` and should
 be updated from an approved source if those analyses need their ages.
 
 When age comparisons cannot run, the master runner **does not block other
-analyses**, but creates `outputs/minor_comparison/NOT_CURRENT.txt` to mark
+analyses**, but creates `outputs/multimodal/minor_comparison/NOT_CURRENT.txt` to mark
 older age-comparison products as potentially stale. It removes that marker only
 after the age scripts both succeed. In `--strict-age-groups` mode the incomplete
 age comparison makes the overall command fail.
@@ -350,7 +350,7 @@ age comparison makes the overall command fail.
   results; do not regard them as duplicates for scientific purposes).
 - The old `data/processed/plearning/RL_parameter_results.csv` is not consumed
   by the current analysis scripts. The active RL output is
-  `outputs/learning_rates/tables/RL_parameter_results_combined.csv`.
+  `outputs/learning_rate/tables/RL_parameter_results_combined.csv`.
 - `rename_jsons.py` is an **optional narrow alternative** to the full filename
   standardizer, not an additional pipeline step.
 - `PreprocessingScript_v1.py` is the single-file EEG analysis function used by

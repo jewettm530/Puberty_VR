@@ -35,6 +35,13 @@ recovery measures, but these are kept separate from the primary FDR family.
 
 from __future__ import annotations
 
+# Shared project modules
+import sys as _pipeline_sys
+from pathlib import Path as _PipelinePath
+_pipeline_scripts = _PipelinePath(__file__).resolve().parents[2] / "scripts"
+_pipeline_sys.path[:0] = [str(_pipeline_scripts / "setup"), str(_pipeline_scripts)]
+
+
 import sys
 from pathlib import Path
 
@@ -292,7 +299,7 @@ def build_strategy_table() -> pd.DataFrame:
     if missing:
         raise ValueError(
             f"{WINSTAY_FILE} is missing required columns: {missing}\n"
-            "Run scripts/learning_rates/winstay_loseswitch_analysis.py first."
+            "Run scripts/learning_rate/winstay_loseswitch_analysis.py first."
         )
 
     out = ws[required].copy()
