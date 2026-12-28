@@ -21,6 +21,7 @@ STEPS = [
     "winstay_loseswitch_analysis.py",
     "group_winstay_loseswitch_sessions.py",
     "professor_individual_learning_curves.py",
+    "run_engagement_learning_pipeline.py"
 ]
 OPTIONS = {}
 
