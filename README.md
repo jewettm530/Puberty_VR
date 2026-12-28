@@ -304,7 +304,7 @@ Useful optional commands:
 ```bash
 python3 scripts/setup/run_all_analyses.py --dry-run            # preview, no changes
 python3 scripts/setup/run_all_analyses.py --no-eeg-plots       # avoid large TIFFs
-python3 scripts/setup/run_all_analyses.py --skip-eeg           # behavioral & other stages only
+python3 scripts/setup/run_all_analyses.py --skip-eeg           # reuse existing EEG and run downstream analyses
 python3 scripts/setup/run_all_analyses.py --strict-age-groups  # treat missing ages as failure
 ```
 
@@ -353,8 +353,8 @@ age comparison makes the overall command fail.
   `outputs/learning_rate/tables/RL_parameter_results_combined.csv`.
 - `rename_jsons.py` is an **optional narrow alternative** to the full filename
   standardizer, not an additional pipeline step.
-- `PreprocessingScript_v1.py` is the single-file EEG analysis function used by
-  `eeg/process_all_eeg.py`; keep both files.
+- `scripts/eeg/preprocessing.py` calculates reviewed spectral exports.
+  `scripts/eeg/process_all_eeg.py` collects them into analysis tables.
 - Figures and CSV summaries that examine similar outcomes may have different
   groupings or interpretations; don't remove them just for having similar names.
 
@@ -375,3 +375,21 @@ figures manually: some older analysis stages update active subjects but do not
 remove unrelated historical files. Archives may contain outputs from earlier
 method versions; do not treat them as comparable without checking methods.
 
+
+
+### Manual EEG review and RT200 learning
+
+Install the project dependencies with `python3 -m pip install -r requirements.txt`.
+MNE provides the manual EEG viewer. The ±200 µV threshold flags epochs for review.
+Saved human BAD annotations control artifact exclusions in the reviewed calculation.
+
+The optional whole-project entry point is `scripts/setup/run_all_analyses.py`.
+Each modality also has its own `run_all.py`. Use the RT200 command below after
+behavioral ingestion when the learning analysis should use engagement-screened pairs.
+
+```bash
+python3 scripts/learning_rate/run_engagement_learning_pipeline.py
+```
+
+See [the engagement workflow](README_engagement_learning_pipeline.md) for the
+eligibility rules and screened outputs.

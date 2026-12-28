@@ -121,7 +121,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--standardize", action="store_true",
                         help="Apply raw filename renames (review a dry-run of the standardizer first).")
-    parser.add_argument("--skip-eeg", action="store_true", help="Do not run spectral EEG preprocessing.")
+    parser.add_argument("--skip-eeg", action="store_true", help="Reuse existing reviewed EEG outputs and run downstream analyses.")
     parser.add_argument("--eeg", action="store_true", help="Compatibility flag; EEG already runs by default.")
     parser.add_argument("--no-eeg-plots", action="store_true",
                         help="Skip optional EEG audit review galleries.")
@@ -143,7 +143,7 @@ def main() -> int:
     status = {"started_utc": start, "finished_utc": None,
               "project": str(PROJECT), "result": "running", "stages": [],
               "age_comparison": "pending", "age_reason": "",
-              "eeg_spectral_processing": "skipped" if args.skip_eeg else "pending"}
+              "eeg_spectral_processing": "reused_existing" if args.skip_eeg else "pending"}
 
     def record(stage: str, result: str, seconds: float = 0, detail: str = "") -> None:
         status["stages"].append({"script": stage, "status": result,

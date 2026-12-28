@@ -4,3 +4,5 @@ matplotlib>=3.7
 scipy>=1.10
 statsmodels>=0.14
 openpyxl>=3.1
+
+mne>=1.6

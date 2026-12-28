@@ -74,3 +74,4 @@ outputs/saliva/**
 /Archive.zip
 outputs/eeg/bandpower.zip
 */eeg_previous_20261207_160553_413107
+/outputs/setup/pipeline_run_status.json
