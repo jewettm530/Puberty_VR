@@ -24,6 +24,8 @@ Recommended unit of analysis:
 
 from __future__ import annotations
 
+from engaged_cohort import load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -179,6 +181,7 @@ def load_proportion_data() -> pd.DataFrame:
         )
 
     data = pd.read_csv(PROPORTION_FILE)
+    data = data.loc[data["subject"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 
     required = {
         "subject",
@@ -311,6 +314,7 @@ def load_learning_rates() -> pd.DataFrame:
         )
 
     rates = pd.read_csv(LEARNING_RATE_FILE)
+    rates = rates.loc[rates["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 
     required = {
         "subjectId",

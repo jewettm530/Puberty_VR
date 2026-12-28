@@ -38,6 +38,11 @@ script rerun without changing the analysis code.
 
 from __future__ import annotations
 
+if __package__:
+    from .engaged_cohort import engaged_trial_files, load_engaged_ids
+else:
+    from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -458,19 +463,11 @@ def load_subject_metadata() -> pd.DataFrame:
 
 
 def discover_input_files() -> list[tuple[Path, str]]:
-    """Find all supported current and previous behavioral files."""
-
-    files: list[tuple[Path, str]] = []
-
-    if CURRENT_DATA_DIR.exists():
-        for file in CURRENT_DATA_DIR.glob("*.csv"):
-            if CURRENT_FILENAME_PATTERN.match(file.name):
-                files.append((file, "current"))
-
-    if PREVIOUS_DATA_DIR.exists():
-        for file in PREVIOUS_DATA_DIR.glob("*.csv"):
-            if PREVIOUS_FILENAME_PATTERN.match(file.name):
-                files.append((file, "previous"))
+    """Find current-project files for participants eligible in both sessions."""
+    files = [
+        (file, "current")
+        for file in engaged_trial_files(CURRENT_DATA_DIR.glob("*.csv"), load_engaged_ids())
+    ]
 
     def sort_key(item: tuple[Path, str]) -> tuple[int, int, int]:
         file, dataset = item
@@ -525,11 +522,9 @@ def main() -> None:
 
     if not files:
         raise FileNotFoundError(
-            "No supported behavioral files were found.\n"
+            "No RT200-eligible current behavioral files were found.\n"
             f"Current data directory: {CURRENT_DATA_DIR}\n"
-            f"Previous data directory: {PREVIOUS_DATA_DIR}\n\n"
-            "Expected current filenames such as 005_plearning_1.csv and "
-            "previous filenames such as 5004_behav_data.csv."
+            "Expected current filenames such as 005_plearning_1.csv."
         )
 
     current_count = sum(dataset == "current" for _, dataset in files)

@@ -14,6 +14,8 @@ Output: organised subfolders under outputs/learning_rate/figures/learning_rate_a
 Dependencies: pandas, numpy, matplotlib, scipy
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -66,7 +68,7 @@ sessions = [1, 2]
 
 # ---------- LOAD ALL SUBJECT DATA ----------
 all_data = {}
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue
@@ -115,6 +117,7 @@ n_complete_subj = len(complete_subjects)
 learning_rates_csv = LEARNING_ANALYSIS_DATA_DIR / "learning_rates.csv"
 if learning_rates_csv.exists():
     lr_df = pd.read_csv(learning_rates_csv, dtype={'subjectId': str})
+    lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_df["plearning_num"] = lr_df["plearning_num"].astype(str)
     lr_df = lr_df[lr_df["plearning_num"] == "1"].copy()    
     lr_df = lr_df.dropna(subset=['learning_rate_k'])
@@ -197,6 +200,7 @@ df_subj = pd.DataFrame(rows)
 # This fixes the blank individual k_sess1/k_sess2 issue.
 if learning_rates_csv.exists():
     lr_k = pd.read_csv(learning_rates_csv, dtype={"subjectId": str})
+    lr_k = lr_k.loc[lr_k["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_k["subject"] = lr_k["subjectId"].str.zfill(3)
     lr_k["plearning_num"] = lr_k["plearning_num"].astype(int)
 
@@ -760,7 +764,7 @@ GROUP_AVG_DIR.mkdir(exist_ok=True)
 face_acc = {sess: [] for sess in sessions}
 house_acc = {sess: [] for sess in sessions}
 
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

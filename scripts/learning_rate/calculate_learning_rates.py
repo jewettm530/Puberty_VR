@@ -40,6 +40,8 @@ Output columns include:
 Dependencies: pandas, numpy, scipy.
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -187,7 +189,7 @@ def classify_learners(out_df):
 def main():
     csv_files = [
         path
-        for path in sorted(PLEARNING_DIR.rglob("*_plearning_*.csv"))
+        for path in sorted(engaged_trial_files(PLEARNING_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()))
         if parse_plearning_csv_name(path) is not None
     ]
 

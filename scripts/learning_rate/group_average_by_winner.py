@@ -7,6 +7,8 @@ For each session (1 and 2), plot two lines:
 Both lines are shown with exponential fits (or linear interpolation if fit fails) and shaded SEM bands.
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -46,7 +48,7 @@ sessions = [1, 2]
 # ---------- LOAD DATA ----------
 all_data_by_session = {1: [], 2: []}
 
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

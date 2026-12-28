@@ -16,6 +16,8 @@ This script compares learning performance during the first half (blocks 1‑5) a
 All plots use exponential fits with shaded SEM bands. Outputs are saved in outputs/half_comparison/.
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -58,6 +60,7 @@ second_blocks = [6,7,8,9,10]
 learning_rates_csv = LEARNING_ANALYSIS_DATA_DIR / "learning_rates.csv"
 if learning_rates_csv.exists():
     lr_df = pd.read_csv(learning_rates_csv, dtype={'subjectId': str})
+    lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_df['plearning_num'] = pd.to_numeric(lr_df['plearning_num'], errors='coerce')
     lr_df = lr_df[lr_df['plearning_num'] == plearning_session].copy()
     lr_df['subjectId'] = lr_df['subjectId'].astype(str).str.zfill(3)
@@ -76,7 +79,7 @@ else:
 
 # ---------- LOAD DATA AND COMPUTE PROPORTIONS PER HALF ----------
 all_subjects = []   # each: {'subject': id, 'first': list(18), 'second': list(18), 'group': str}
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

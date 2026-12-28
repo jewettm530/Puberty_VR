@@ -13,6 +13,8 @@ Important:
 - Run calculate_learning_rates.py before this script.
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -175,6 +177,7 @@ if not learning_rates_path.exists():
     )
 
 lr_df = pd.read_csv(learning_rates_path, dtype={"subjectId": str})
+lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 lr_df["subjectId"] = lr_df["subjectId"].str.zfill(3)
 lr_df["plearning_num"] = lr_df["plearning_num"].astype(str)
 
@@ -201,7 +204,7 @@ fit_lookup = lr_df.set_index(["subjectId", "plearning_num"])
 # ---------- LOAD DATA FOR BOTH SESSIONS ----------
 all_data_by_session = {sess: [] for sess in sessions}
 
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

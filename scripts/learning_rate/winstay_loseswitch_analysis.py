@@ -14,6 +14,8 @@ Output: organised subfolders under outputs/learning_rate/figures/winstay_loseswi
 Dependencies: pandas, numpy, matplotlib, scipy
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -68,7 +70,7 @@ sessions = [1, 2]
 #   feedbacks: list of 18 (gain/loss)
 raw_trial_data = {}   # raw_trial_data[subject][session] = list of blocks, each block: dict with 'choices', 'feedbacks'
 
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue
@@ -347,6 +349,7 @@ print("Generating request 5: good vs bad learners by feedback type...")
 learning_rates_csv = LEARNING_ANALYSIS_DATA_DIR / "learning_rates.csv"
 if learning_rates_csv.exists():
     lr_df = pd.read_csv(learning_rates_csv, dtype={'subjectId': str})
+    lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_df['plearning_num'] = pd.to_numeric(lr_df['plearning_num'], errors='coerce')
     lr_df = lr_df[lr_df['plearning_num'] == 1].copy()  # use Session 1 classification
     lr_df = lr_df.dropna(subset=['learning_rate_k'])

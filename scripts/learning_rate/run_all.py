@@ -7,6 +7,8 @@ from run_pipeline import run_pipeline
 
 
 STEPS = [
+
+    "run_engagement_learning_pipeline.py",
     "calculate_learning_rates.py",
     "reward_value_alpha.py",
     "all_individuals_with_curve.py",
@@ -20,8 +22,7 @@ STEPS = [
     "learning_slope_analysis.py",
     "winstay_loseswitch_analysis.py",
     "group_winstay_loseswitch_sessions.py",
-    "professor_individual_learning_curves.py",
-    "run_engagement_learning_pipeline.py"
+    "professor_individual_learning_curves.py"
 ]
 OPTIONS = {}
 

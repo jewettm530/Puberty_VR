@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+from engaged_cohort import load_engaged_ids
+
 
 # Shared project modules
 import sys as _pipeline_sys
@@ -99,7 +101,9 @@ def main():
         raise FileNotFoundError(f"Missing {groups_path}. Run calculate_learning_rates.py first.")
 
     props = pd.read_csv(props_path, dtype={"subject": str})
+    props = props.loc[props["subject"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     groups = pd.read_csv(groups_path, dtype={"subjectId": str})
+    groups = groups.loc[groups["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     props["subject"] = props["subject"].astype(str).str.zfill(3)
     props["trial"] = pd.to_numeric(props["trial"], errors="coerce")
     groups["subjectId"] = groups["subjectId"].astype(str).str.zfill(3)

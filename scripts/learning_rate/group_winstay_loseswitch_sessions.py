@@ -4,6 +4,8 @@ Create bar graphs comparing win‑stay and lose‑switch proportions between Ses
 for three groups: all subjects, good learners, and bad learners.
 """
 
+from engaged_cohort import load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -38,6 +40,7 @@ if not WINSTAY_CSV.exists():
     raise FileNotFoundError(f"Missing {WINSTAY_CSV}. Run winstay_loseswitch_analysis.py first.")
 
 df = pd.read_csv(WINSTAY_CSV, dtype={'subject': str})
+df = df.loc[df["subject"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 df['subject'] = df['subject'].str.zfill(3)
 subjects = df['subject'].tolist()
 required_cols = [
@@ -60,6 +63,7 @@ complete_subjects = complete_df["subject"].tolist()
 # ---------- CLASSIFY GOOD/BAD LEARNERS ----------
 if LEARNING_RATES_CSV.exists():
     lr_df = pd.read_csv(LEARNING_RATES_CSV, dtype={'subjectId': str})
+    lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_df["plearning_num"] = lr_df["plearning_num"].astype(str)
     lr_df = lr_df[lr_df["plearning_num"] == "1"].copy()
     lr_df = lr_df.dropna(subset=['learning_rate_k'])

@@ -23,6 +23,8 @@ Outputs:
 - outputs/learning_rate/tables/individual_learning_curves/
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -100,6 +102,7 @@ def load_learning_groups(session_num):
         )
 
     lr_df = pd.read_csv(learning_rates_path, dtype={"subjectId": str})
+    lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
     lr_df["subjectId"] = lr_df["subjectId"].astype(str).str.zfill(3)
     lr_df["plearning_num"] = lr_df["plearning_num"].astype(str)
 
@@ -147,7 +150,7 @@ def main():
 
     all_subjects = []
 
-    for csv_file in sorted(PLEARNING_DIR.rglob("*_plearning_*.csv")):
+    for csv_file in sorted(engaged_trial_files(PLEARNING_DIR.rglob("*_plearning_*.csv"), load_engaged_ids())):
         parsed_name = parse_plearning_csv_name(csv_file)
         if parsed_name is None:
             continue

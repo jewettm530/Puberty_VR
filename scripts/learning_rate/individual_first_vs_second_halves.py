@@ -8,6 +8,8 @@ For each subject individually, this script creates a plot comparing their learni
 Outputs: one PNG per subject in outputs/individual_half_comparison/.
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -46,7 +48,7 @@ second_blocks = [6, 7, 8, 9, 10]
 
 # ---------- LOAD DATA FOR EACH SUBJECT ----------
 all_subjects = []   # each: {'subject': id, 'first': list(18), 'second': list(18)}
-for csv_file in RESULTS_DIR.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(RESULTS_DIR.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

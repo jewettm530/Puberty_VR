@@ -20,6 +20,8 @@ This script:
 Dependencies: pandas, numpy, scipy, statsmodels, matplotlib
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -67,6 +69,7 @@ SESSIONS = {1: "Pre", 2: "Post"}
 
 # ---------- 1. CLASSIFY GOOD / BAD LEARNERS (using Session 1 k) ----------
 lr_df = pd.read_csv(LEARNING_RATES_CSV, dtype={'subjectId': str})
+lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 lr_df['plearning_num'] = pd.to_numeric(lr_df['plearning_num'], errors='coerce')
 lr_df = lr_df[lr_df['plearning_num'] == 1].copy()
 lr_df = lr_df.dropna(subset=['learning_rate_k'])
@@ -83,7 +86,7 @@ print(f"Bad learners:  {len(lr_df[lr_df['LearnerType'] == 'bad'])}")
 
 # ---------- 2. BUILD TRIAL-LEVEL CSV ----------
 all_rows = []
-for csv_file in BASE_PATH.rglob("*_plearning_*.csv"):
+for csv_file in engaged_trial_files(BASE_PATH.rglob("*_plearning_*.csv"), load_engaged_ids()):
     parsed_name = parse_plearning_csv_name(csv_file)
     if parsed_name is None:
         continue

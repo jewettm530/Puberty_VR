@@ -24,6 +24,8 @@ from the group average.
 Dependencies: pandas, numpy, matplotlib, scipy, statsmodels (optional for LOWESS fallback)
 """
 
+from engaged_cohort import engaged_trial_files, load_engaged_ids
+
 # Shared project modules
 import sys as _pipeline_sys
 from pathlib import Path as _PipelinePath
@@ -62,6 +64,7 @@ sessions = [1, 2]
 
 # ---------- LOAD LEARNING RATES FROM SESSION 1 (for classification) ----------
 lr_df = pd.read_csv(learning_rates_csv, dtype={'subjectId': str})
+lr_df = lr_df.loc[lr_df["subjectId"].astype("string").str.strip().str.zfill(3).isin(load_engaged_ids())].copy()
 lr_df = lr_df[lr_df['plearning_num'] == 1].copy()
 lr_df = lr_df.dropna(subset=['learning_rate_k'])
 lr_df["subjectId"] = lr_df["subjectId"].str.zfill(3)
@@ -78,7 +81,7 @@ print(f"Bad learners:  {len(lr_df[lr_df['group'] == 'bad'])}")
 # ---------- FUNCTION TO LOAD TRIAL DATA FOR A GIVEN SESSION ----------
 def load_session_data(session_num):
     subject_means = []
-    for csv_file in base_path.rglob("*_plearning_*.csv"):
+    for csv_file in engaged_trial_files(base_path.rglob("*_plearning_*.csv"), load_engaged_ids()):
         parsed_name = parse_plearning_csv_name(csv_file)
         if parsed_name is None:
             continue
